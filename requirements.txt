@@ -1,0 +1,11 @@
+aiohttp
+librosa
+numpy
+scipy
+soundfile
+imageio-ffmpeg
+yt-dlp[default]
+deno
+zeroconf
+pillow
+sounddevice

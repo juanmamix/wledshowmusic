@@ -1,0 +1,18 @@
+{
+  "strips": [
+    {
+      "id": "tv", "label": "TV", "ip": "192.168.10.174", "leds": 91,
+      "aspect": [16, 9],
+      "comment": "lados en orden de cableado, empezando en la esquina 'start' y en sentido 'dir'",
+      "start": "bottom-left", "dir": "cw",
+      "sides": [16, 29, 16, 30]
+    },
+    {
+      "id": "mon", "label": "Monitor", "ip": "192.168.10.20", "leds": 47,
+      "aspect": [16, 9],
+      "start": "bottom-left", "dir": "cw",
+      "sides": [8, 15, 8, 16]
+    }
+  ],
+  "brightness": 1.0
+}

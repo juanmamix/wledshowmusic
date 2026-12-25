@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show de luces</title>
+<link rel="icon" href="/static/icono.ico">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+<header class="barra">
+  <div id="titulo"></div>
+  <div class="barra-der">
+    <div id="estado-tiras" aria-live="polite"></div>
+    <button id="abrir-tiras">Tiras y retardo</button>
+  </div>
+</header>
+<p id="caido" role="alert" hidden>Se cortó la conexión con la app. Si la cerraste, abrila de nuevo con el ícono; esta página se reconecta sola.</p>
+<p id="aviso" role="status" hidden></p>
+<main id="vista"></main>
+<dialog id="panel-tiras" aria-label="Tiras y retardo"></dialog>
+</body>
+</html>

@@ -1,0 +1,63 @@
+import { api, canal } from './conexion.js';
+import { inicio } from './inicio.js';
+import { proyecto } from './proyecto.js';
+import { reproductor } from './reproductor.js';
+import { panelTiras } from './tiras.js';
+import { $, avisar, h } from './util.js';
+
+/** Lo que comparten las vistas: configuración, forma y conexión de las tiras. */
+class Estado extends EventTarget {
+  config = null; layout = null; tiras = []; demucs = false;
+  poner({ config, layout, tiras, demucs }) {
+    Object.assign(this, { config, layout, demucs });
+    if (tiras.length) this.tiras = tiras;
+    this.dispatchEvent(new Event('cambio')); this.dispatchEvent(new Event('tiras'));
+  }
+  apagar() {
+    canal.cerrar(); vista?.cerrar(); vista = null;
+    $('.barra-der').hidden = true; $('#caido').hidden = true;
+    $('#vista').replaceChildren(h('div', { class: 'centro' }, h('h2', { style: 'font-size:28px' }, 'La app está cerrada'),
+      h('p', { class: 'suave' }, 'Ya podés cerrar esta pestaña. Para volver, usá el ícono Show de luces del escritorio.')));
+  }
+}
+const estado = new Estado();
+let vista = null, turno = 0;
+
+async function navegar() {
+  const mio = ++turno, id = location.hash.match(/^#\/p\/([0-9a-f]{16})$/)?.[1];
+  vista?.cerrar(); vista = null;
+  const espera = setTimeout(() => $('#vista').replaceChildren(h('p', { class: 'centro suave' }, 'Abriendo')), 250);
+  let nueva;
+  try { nueva = await (id ? proyecto(id, estado) : inicio(estado)); }
+  catch (e) {
+    nueva = { titulo: null, cerrar() {}, nodo: h('div', { class: 'centro' }, h('p', {}, e.message),
+      h('button', { onclick: () => { if (location.hash.length > 2) location.hash = '#/'; else navegar(); } }, id ? 'Volver a los proyectos' : 'Probar de nuevo')) };
+  }
+  clearTimeout(espera);
+  if (mio !== turno) return nueva.cerrar();
+  vista = nueva;
+  $('#vista').replaceChildren(nueva.nodo);
+  document.title = nueva.titulo ? `${nueva.titulo} | Show de luces` : 'Show de luces';
+  $('#titulo').replaceChildren(...(id ? [h('button', { onclick: () => { location.hash = '#/'; } }, 'Proyectos')] : []), h('h1', {}, nueva.titulo || 'Show de luces'));
+}
+function pintarTiras() {
+  $('#estado-tiras').replaceChildren(...(estado.config?.devices || []).map((d, i) => {
+    const t = estado.tiras[i];
+    return h('span', { class: 'tira-estado ' + (t ? (t.ok ? 'ok' : 'no') : '') }, d.nombre + (t && !t.ok ? ' no responde' : ''));
+  }));
+}
+estado.addEventListener('tiras', pintarTiras);
+canal.addEventListener('estado', e => { estado.tiras = e.detail.tiras; estado.dispatchEvent(new Event('tiras')); });
+canal.addEventListener('caido', () => { $('#caido').hidden = false; });
+canal.addEventListener('conectado', () => { $('#caido').hidden = true; });
+canal.addEventListener('pausar', () => avisar('Se pausó acá porque empezó a sonar en otra pestaña.'));
+reproductor.addEventListener('error', () => avisar('No se pudo reproducir el audio. Recargá la página.'));
+
+(async () => {
+  try { estado.poner(await api('state')); }
+  catch (e) { $('#vista').replaceChildren(h('p', { class: 'centro' }, e.message)); return; }
+  $('#abrir-tiras').onclick = panelTiras($('#panel-tiras'), estado);
+  canal.abrir();
+  addEventListener('hashchange', navegar);
+  await navegar();
+})();

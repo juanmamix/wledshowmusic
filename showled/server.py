@@ -1,0 +1,382 @@
+"""Servidor local: rutas, trabajos en segundo plano y WebSocket. El show lo dibuja motor.py."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import tempfile
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from aiohttp import WSMsgType, web
+
+from . import audio, sources, stems, wled
+from .config import DEFAULT_CONFIG, clean_config  # noqa: F401  (los usan preview y tools)
+from .layout import default_sides
+from .motor import CALIBRAR, Motor, Sesion
+from .proyectos import Proyectos
+from .render import TYPES
+from .score import PARTS
+
+ROOT = Path(__file__).resolve().parent.parent
+CADA_CUANTO_CONSULTAR = 10.0
+
+
+def pistas(dibujo) -> list[dict]:
+    """Lo que hace cada parte a lo largo del tema, para la línea de tiempo."""
+    out = [{"nombre": n, "lugar": donde, "color": "#" + "".join(f"{round(255 * c):02x}" for c in color)}
+           for n, donde, color in PARTS]
+    for i, clase in {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}.items():
+        out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
+    for i in (3, 4, 5, 6):
+        out[i]["tramos"] = []
+    slots = dibujo.slots
+    for j, (inicio, etiqueta) in enumerate(zip(slots, dibujo.labels)):
+        parte = dibujo.part_of.get(int(etiqueta))
+        if parte is None:
+            continue
+        fin = slots[j + 1] if j + 1 < len(slots) else dibujo.song["duration"]
+        tramos = out[parte]["tramos"]
+        if tramos and tramos[-1][1] == inicio:
+            tramos[-1][1] = fin
+        else:
+            tramos.append([inicio, fin])
+    return out
+
+
+def resumen(curva: list[float], puntos: int = 600) -> list[float]:
+    return [round(float(p.max()), 3) for p in np.array_split(np.asarray(curva), min(puntos, len(curva)))]
+
+
+class Pagina:
+    """Lleva lo que produce el hilo del motor hasta el WebSocket, sin acumular cuadros viejos."""
+
+    def __init__(self, ws: web.WebSocketResponse, loop: asyncio.AbstractEventLoop):
+        self.ws, self.loop = ws, loop
+        self.cuadro: bytes | None = None
+        self.textos: list[dict] = []
+        self.hay = asyncio.Event()
+        self.sesion = Sesion(lambda b: self._pasar(self._cuadro, b), lambda d: self._pasar(self._texto, d))
+
+    def _pasar(self, fn, dato):
+        try:
+            self.loop.call_soon_threadsafe(fn, dato)
+        except RuntimeError:
+            pass  # el servidor se está cerrando
+
+    def _cuadro(self, b):
+        self.cuadro = b
+        self.hay.set()
+
+    def _texto(self, d):
+        self.textos.append(d)
+        self.hay.set()
+
+    async def mandar(self):
+        while not self.ws.closed:
+            await self.hay.wait()
+            self.hay.clear()
+            textos, self.textos = self.textos, []
+            cuadro, self.cuadro = self.cuadro, None
+            try:
+                for d in textos:
+                    await self.ws.send_json(d)
+                if cuadro is not None:
+                    await self.ws.send_bytes(cuadro)
+            except (ConnectionError, RuntimeError):
+                return
+
+
+def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
+             cerrar_solo: float | None = None) -> web.Application:
+    """cerrar_solo: segundos sin páginas ni trabajos para pedir el cierre (app["cerrar"])."""
+    data_dir = Path(data_dir)
+    cache, subidas = data_dir / "cache", data_dir / "tmp"
+    biblioteca = Proyectos(proyectos or data_dir / "proyectos", cache)
+    motor = Motor(biblioteca, data_dir / "config.json")
+    jobs: dict[str, dict] = {}
+    pool = ThreadPoolExecutor(max_workers=1)
+    paginas: set[Pagina] = set()
+    estado_tiras: list[dict] = []
+    shutil.rmtree(subidas, ignore_errors=True)  # restos de subidas cortadas
+    subidas.mkdir(parents=True)
+
+    @web.middleware
+    async def guard(request, handler):
+        # Que otra página abierta en el navegador no pueda manejar la app
+        host = request.host.rsplit(":", 1)[0]
+        if not lan and host not in ("127.0.0.1", "localhost"):
+            raise web.HTTPForbidden()
+        origin = request.headers.get("Origin")
+        if origin and origin.split("//", 1)[-1] != request.host:
+            raise web.HTTPForbidden()
+        try:
+            return await handler(request)
+        except KeyError as e:
+            return web.json_response({"error": f"Falta un dato: {e}"}, status=400)
+        except (ValueError, TypeError, OSError) as e:
+            return web.json_response({"error": str(e)}, status=400)
+
+    app = web.Application(middlewares=[guard], client_max_size=1024 ** 3)
+    app["motor"], app["datos"], app["cerrar"] = motor, data_dir, asyncio.Event()
+    app["abrir_carpeta"] = os.startfile if hasattr(os, "startfile") else print
+    revisar = asyncio.Event()
+
+    async def cuerpo(request) -> dict:
+        datos = await request.json()
+        if not isinstance(datos, dict):
+            raise ValueError("Pedido inválido")
+        return datos
+
+    def layout_info():
+        L = motor.layout
+        return {"leds": L.n, "tiras": [
+            {"nombre": d["nombre"], "aspecto": d["aspecto"], "orden": d["orden"],
+             "uv": [[round(float(u), 4), round(float(v), 4)]
+                    for u, v in zip(L.u[L.dev == i], L.v[L.dev == i])],
+             "lados": d["lados"] or default_sides(d["leds"], d["aspecto"])}
+            for i, d in enumerate(motor.config["devices"])]}
+
+    async def state():
+        return {"config": motor.config, "layout": layout_info(), "tiras": estado_tiras,
+                "songs": await asyncio.to_thread(biblioteca.listar),
+                "tipos": TYPES, "demucs": stems.available()}
+
+    async def index(_):
+        return web.FileResponse(ROOT / "static" / "index.html")
+
+    async def ping(_):
+        return web.json_response({"app": "showled"})
+
+    async def get_state(_):
+        return web.json_response(await state())
+
+    # ---------- tiras ----------
+    async def post_config(request):
+        await asyncio.to_thread(motor.poner_config, await cuerpo(request))
+        revisar.set()
+        return web.json_response(await state())
+
+    async def post_probe(request):
+        ip = str((await cuerpo(request)).get("ip", "")).strip()
+        try:
+            return web.json_response(await asyncio.to_thread(wled.probe, ip))
+        except Exception:
+            return web.json_response({"error": f"No respondió {ip or 'la tira: falta la IP'}."}, status=400)
+
+    async def post_discover(_):
+        try:
+            return web.json_response({"wled": await asyncio.to_thread(wled.discover)})
+        except Exception as e:
+            return web.json_response({"error": f"No pude buscar en la red: {e}"}, status=400)
+
+    async def post_test(_):
+        motor.probar_patron(20)
+        return web.json_response({"ok": True})
+
+    async def vigilar_tiras():
+        """Consulta cada tira cada 10 s mientras haya una página abierta. Solo lee."""
+        ahorro: dict[str, bool] = {}
+
+        def consultar(d):
+            try:
+                info = wled.probe(d["ip"])
+            except Exception:
+                return {"nombre": d["nombre"], "ip": d["ip"], "ok": False}
+            if d["ip"] not in ahorro:
+                try:
+                    ahorro[d["ip"]] = wled.ahorro_wifi(d["ip"])
+                except Exception:
+                    pass
+            return {**info, "nombre": d["nombre"], "ok": True, "ahorro": ahorro.get(d["ip"])}
+
+        while True:
+            if paginas:
+                devices = motor.config["devices"]
+                await asyncio.to_thread(motor.sender.resolver, [d["ip"] for d in devices])
+                estado_tiras[:] = await asyncio.gather(*(asyncio.to_thread(consultar, d) for d in devices))
+                motor.avisar({"tipo": "estado", "tiras": list(estado_tiras)})
+            try:
+                await asyncio.wait_for(revisar.wait(), CADA_CUANTO_CONSULTAR)
+            except asyncio.TimeoutError:
+                pass
+            revisar.clear()
+
+    # ---------- alta de canciones ----------
+    def start_job(fn) -> web.Response:
+        """fn(progreso) devuelve lo que hay que sumar al resultado: {"id"} o {"existe"}."""
+        job = uuid.uuid4().hex
+        jobs[job] = {"estado": "En cola", "listo": False}
+
+        def run():
+            try:
+                jobs[job].update({**fn(lambda m: jobs[job].update(estado=m)), "estado": "Listo", "listo": True})
+            except ValueError as e:
+                jobs[job].update(estado="Error", error=str(e), listo=True)
+            except Exception as e:
+                print("error en un trabajo:", repr(e))
+                jobs[job].update(estado="Error", error=f"Algo falló: {str(e)[-300:]}", listo=True)
+
+        pool.submit(run)
+        return web.json_response({"job": job})
+
+    async def post_upload(request):
+        campos, tmp, nombre = {}, None, ""
+        try:
+            async for part in await request.multipart():
+                if part.name == "file":
+                    nombre = Path(part.filename or "tema.mp3").name
+                    with tempfile.NamedTemporaryFile(delete=False, dir=subidas, suffix=Path(nombre).suffix) as f:
+                        tmp = Path(f.name)
+                        while chunk := await part.read_chunk(1 << 20):
+                            f.write(chunk)
+                else:
+                    campos[part.name] = await part.text()
+        except BaseException:
+            if tmp:
+                tmp.unlink(missing_ok=True)
+            raise
+        if not tmp:
+            raise ValueError("No llegó ningún archivo.")
+
+        def work(progreso):
+            try:
+                if campos.get("forzar") != "1" and (ya := biblioteca.buscar(archivo=tmp)):
+                    return {"existe": ya}
+                return {"id": biblioteca.crear(tmp, campos.get("nombre") or Path(nombre).stem, stems=campos.get("stems") == "1",
+                                               progreso=progreso)}
+            finally:
+                tmp.unlink(missing_ok=True)
+
+        return start_job(work)
+
+    async def post_youtube(request):
+        body = await cuerpo(request)
+        url = str(body.get("url", ""))
+
+        def work(progreso):
+            origen = sources.origen_youtube(url)
+            if not body.get("forzar") and (ya := biblioteca.buscar(origen=origen)):
+                return {"existe": ya}
+            with tempfile.TemporaryDirectory(dir=subidas, ignore_cleanup_errors=True) as d:
+                archivo, titulo = sources.bajar_youtube(url, Path(d), progreso)
+                return {"id": biblioteca.crear(archivo, titulo, stems=bool(body.get("stems")), origen=origen,
+                                               progreso=progreso)}
+
+        return start_job(work)
+
+    async def get_job(request):
+        return web.json_response(jobs.get(request.match_info["job"], {"estado": "?", "listo": True,
+                                                                      "error": "Ese trabajo ya no existe."}))
+
+    # ---------- proyectos ----------
+    def abrir(id: str) -> dict:
+        song = motor.preparar(id)
+        datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "downbeat")}
+        return {**datos, "loud": resumen(song["loud"]), "pistas": pistas(motor.dibujo(id))}
+
+    async def get_song(request):
+        return web.json_response(await asyncio.to_thread(abrir, request.match_info["id"]))
+
+    async def post_song(request):
+        """Edición manual de las secciones."""
+        id, body = request.match_info["id"], await cuerpo(request)
+        if body.get("reset"):
+            await asyncio.to_thread(biblioteca.guardar_secciones, id, None)
+        elif "sections" in body:
+            await asyncio.to_thread(biblioteca.guardar_secciones, id, body["sections"])
+        return web.json_response(await asyncio.to_thread(abrir, id))
+
+    async def post_accion(request):
+        id, accion = request.match_info["id"], request.match_info["accion"]
+        if accion == "renombrar":
+            await asyncio.to_thread(biblioteca.renombrar, id, str((await cuerpo(request)).get("nombre", "")))
+        elif accion == "duplicar":
+            id = await asyncio.to_thread(biblioteca.duplicar, id)
+        elif accion == "borrar":
+            await asyncio.to_thread(biblioteca.borrar, id)
+            motor.olvidar(id)
+        else:
+            app["abrir_carpeta"](await asyncio.to_thread(biblioteca.carpeta, id))
+        return web.json_response({"ok": True, "id": id})
+
+    async def get_media(request):
+        id = request.match_info["id"]
+        ruta = await (asyncio.to_thread(audio.clics, cache / "clics.wav") if id == CALIBRAR
+                      else asyncio.to_thread(biblioteca.wav, id))
+        return web.FileResponse(ruta, headers={"Content-Type": "audio/wav"})
+
+    # ---------- página ----------
+    async def websocket(request):
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        pagina = Pagina(ws, asyncio.get_running_loop())
+        paginas.add(pagina)
+        motor.sumar_sesion(pagina.sesion)
+        revisar.set()
+        tarea = asyncio.create_task(pagina.mandar())
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    try:
+                        motor.mensaje(pagina.sesion, json.loads(msg.data))
+                    except ValueError:
+                        pass
+        finally:
+            tarea.cancel()
+            paginas.discard(pagina)
+            motor.cerrar_sesion(pagina.sesion)
+        return ws
+
+    async def post_cerrar(_):
+        asyncio.get_running_loop().call_later(0.3, app["cerrar"].set)  # que llegue la respuesta
+        return web.json_response({"ok": True})
+
+    async def vigilar_cierre():
+        desde = time.perf_counter()
+        while True:
+            await asyncio.sleep(min(5.0, cerrar_solo / 5))
+            if paginas or any(not j["listo"] for j in jobs.values()):
+                desde = time.perf_counter()
+            elif time.perf_counter() - desde > cerrar_solo:
+                app["cerrar"].set()
+                return
+
+    app.add_routes([
+        web.get("/", index), web.get("/api/ping", ping),
+        web.get("/api/state", get_state), web.post("/api/config", post_config),
+        web.post("/api/probe", post_probe), web.post("/api/discover", post_discover),
+        web.post("/api/test", post_test), web.post("/api/upload", post_upload),
+        web.post("/api/youtube", post_youtube), web.get("/api/jobs/{job}", get_job),
+        web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
+        web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta}", post_accion),
+        web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
+    ])
+    app.router.add_static("/static", ROOT / "static")
+
+    async def sin_cache(_, response):
+        response.headers.setdefault("Cache-Control", "no-cache")
+
+    async def background(app):
+        motor.iniciar()
+        tareas = [asyncio.create_task(vigilar_tiras())]
+        if cerrar_solo:
+            tareas.append(asyncio.create_task(vigilar_cierre()))
+        yield
+        for t in tareas:
+            t.cancel()
+        await asyncio.to_thread(motor.parar)
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    async def al_cerrar(_):
+        for p in list(paginas):
+            await p.ws.close(code=1001)
+
+    app.on_response_prepare.append(sin_cache)
+    app.on_shutdown.append(al_cerrar)
+    app.cleanup_ctx.append(background)
+    return app

@@ -1,0 +1,46 @@
+# Show de luces WLED
+
+## Usar la app
+Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la página.
+
+- **Cargar:** arrastrá una canción a la página, o pegá un link de YouTube. El show se arma solo.
+- **Retardo:** en "Tiras y retardo", tocá Empezar y mové cada control hasta que el destello y el clic coincidan.
+- **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso.
+- **Cerrar:** "Cerrar la app", al pie del inicio. También se cierra sola tras 10 minutos sin ninguna página abierta.
+- **Dónde queda todo:** `proyectos/`, una carpeta por canción. Lo borrado va a `proyectos/.papelera/`.
+
+Si no abre, el motivo queda en `datos/app.log`. Si movés la carpeta de lugar, rehacé el ícono:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\instalar_icono.ps1
+```
+
+Por consola, con el Python de `C:\Proyectos\wled-show\.venv`:
+
+```
+python -m showled                                   la app, con los mensajes a la vista
+python -m showled.importar "tema.mp3" --nombre "X"  agrega un proyecto
+python tests/correr.py                              todas las pruebas, con tiras simuladas
+```
+
+## Video de vista previa (no necesita las tiras)
+En la carpeta `show-wled`, con Python instalado:
+
+```
+pip install -r requirements.txt
+python -m showled.preview "tema.mp3" --salida vista.mp4
+```
+
+- Si en vez del MP3 le pasás un video, aparece dentro de la TV.
+- `--desde 60 --hasta 90` hace solo ese tramo.
+- `--secciones "0:intro 0:32:subida 1:10:drop"` corrige las secciones a mano.
+- `--foto pieza.jpg --pantalla x,y,ancho,alto` (una por tira, en fracciones de 0 a 1) usa tu pieza de fondo.
+- `--demucs` separa los instrumentos (necesita `torch` y `demucs` instalados).
+
+## Dibujar tus figuras
+Abrí `static/editor.html` en el navegador (o la página que te pasé), pintá, tocá "Copiar para mandar" y
+pegá el texto en `figuras.json`. Después:
+
+```
+python -m showled.preview "tema.mp3" --figuras figuras.json
+```

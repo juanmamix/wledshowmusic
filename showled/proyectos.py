@@ -1,0 +1,277 @@
+"""Proyectos en disco: una carpeta por canción, con nombre reconocible.
+
+    proyectos/Mi tema/cancion.mp3     la canción
+                      analisis.json   lo automático; se puede rehacer
+                      proyecto.json   nombre y todo lo corregido a mano
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import analysis, audio, stems as separador
+from .config import DEFAULT_CONFIG
+from .layout import Layout
+from .render import TYPES
+from .score import ScoreRenderer
+from .sources import MEDIA_EXT
+
+VERSION = 1
+PAPELERA = ".papelera"
+ID_RE = re.compile(r"^[0-9a-f]{16}$")
+RESERVADOS = {"con", "prn", "aux", "nul", *(f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10))}
+
+
+def nombre_de_carpeta(nombre: str) -> str:
+    limpio = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", nombre)[:80].strip().rstrip(". ").lstrip(". ")
+    if not limpio:
+        return "Canción"
+    return limpio + "_" if limpio.split(".")[0].strip().lower() in RESERVADOS else limpio
+
+
+def leer_secciones(texto: str) -> list[dict]:
+    """"0:intro 0:32:subida 1:10.5:drop" -> [{"start", "type"}]"""
+    out = []
+    for item in texto.replace(",", " ").split():
+        *reloj, tipo = item.split(":")
+        try:
+            segundos = 0.0
+            for parte in reloj:
+                segundos = segundos * 60 + float(parte)
+        except ValueError:
+            reloj = []
+        if tipo not in TYPES or not reloj:
+            raise ValueError(f"Sección inválida: {item} (tipos: {', '.join(TYPES)})")
+        out.append({"start": segundos, "type": tipo})
+    return out
+
+
+def armar_secciones(secciones: list[dict], duracion: float) -> list[dict]:
+    """Valida, ordena y completa el final de cada una."""
+    out = []
+    for s in secciones:
+        inicio = float(s["start"])
+        if s["type"] not in TYPES or not 0 <= inicio < duracion:
+            raise ValueError("Sección inválida")
+        out.append({"start": inicio, "type": s["type"], "group": int(s.get("group", 0)),
+                    "level": float(s.get("level", 0.5))})
+    if not out:
+        raise ValueError("Tiene que haber al menos una sección")
+    out.sort(key=lambda s: s["start"])
+    out[0]["start"] = 0.0
+    for a, b in zip(out, out[1:] + [{"start": duracion}]):
+        a["end"] = b["start"]
+    return [s for s in out if s["end"] > s["start"]]
+
+
+def huella(archivo: Path) -> str:
+    h = hashlib.sha1()
+    with open(archivo, "rb") as f:
+        for bloque in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloque)
+    return h.hexdigest()
+
+
+def _escribir(ruta: Path, datos: dict) -> None:
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    _insistir(lambda: tmp.replace(ruta))
+
+
+def _insistir(accion):
+    """Windows puede tener un archivo tomado un instante (antivirus, explorador)."""
+    for espera in (0.05, 0.1, 0.2, 0.4, 0.8, None):
+        try:
+            return accion()
+        except PermissionError:
+            if espera is None:
+                raise ValueError("Windows tiene abierta esa carpeta. Cerrala y probá de nuevo.") from None
+            time.sleep(espera)
+
+
+class Proyectos:
+    def __init__(self, raiz: Path, cache: Path):
+        self.raiz, self.cache = Path(raiz), Path(cache)
+        self.raiz.mkdir(parents=True, exist_ok=True)
+        self.candado, self.candado_wav = threading.RLock(), threading.Lock()
+        for resto in self.raiz.glob(".tmp-*"):  # altas que se cortaron; las de hoy pueden estar en curso
+            if time.time() - resto.stat().st_mtime > 86400:
+                shutil.rmtree(resto, ignore_errors=True)
+
+    # ---------- buscar ----------
+    def _todos(self):
+        """(carpeta, datos) de cada proyecto que se puede leer."""
+        for d in self.raiz.iterdir():
+            if d.name.startswith(".") or not d.is_dir():
+                continue
+            try:
+                datos = json.loads((d / "proyecto.json").read_text(encoding="utf-8"))
+                if ID_RE.match(datos["id"]) and datos["nombre"] and datos["cancion"] and datos["huella"]:
+                    yield d, datos
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+
+    def _uno(self, id: str) -> tuple[Path, dict]:
+        if not ID_RE.match(id or ""):
+            raise ValueError("Proyecto inválido")
+        for d, datos in self._todos():
+            if datos["id"] == id:
+                return d, datos
+        raise FileNotFoundError("Ese proyecto ya no está en la carpeta.")
+
+    def listar(self) -> list[dict]:
+        out = [{"id": x["id"], "title": x["nombre"], "duration": x.get("duracion", 0),
+                "creado": x.get("creado", 0), "editado": x.get("editado")} for _, x in self._todos()]
+        return sorted(out, key=lambda x: -(x["editado"] or x["creado"]))
+
+    def buscar(self, archivo: Path | None = None, origen: str | None = None) -> dict | None:
+        marca = huella(archivo) if archivo else None
+        for _, x in self._todos():
+            if (marca and x.get("huella") == marca) or (origen and x.get("origen") == origen):
+                return {"id": x["id"], "title": x["nombre"]}
+        return None
+
+    def carpeta(self, id: str) -> Path:
+        return self._uno(id)[0]
+
+    def _libre(self, base: Path, nombre: str, propia: Path | None = None) -> Path:
+        limpio = nombre_de_carpeta(nombre)
+        destino, n = base / limpio, 2
+        while destino.exists() and not (propia and destino.samefile(propia)):
+            destino, n = base / f"{limpio} ({n})", n + 1
+        return destino
+
+    # ---------- alta ----------
+    def crear(self, archivo: Path, nombre: str, *, stems: bool = False, secciones: list[dict] | None = None,
+              origen: str | None = None, progreso=lambda m: None) -> str:
+        archivo = Path(archivo)
+        ext = archivo.suffix.lower()
+        if ext not in MEDIA_EXT:
+            raise ValueError("Formato no soportado: " + (ext or "sin extensión"))
+        id = uuid.uuid4().hex[:16]
+        tmp = self.raiz / f".tmp-{id}"
+        tmp.mkdir()
+        try:
+            cancion = tmp / ("cancion" + ext)
+            shutil.copyfile(archivo, cancion)
+            datos = {"version": VERSION, "id": id, "nombre": nombre.strip()[:200] or "Canción",
+                     "cancion": cancion.name, "huella": huella(cancion), "origen": origen, "stems": stems,
+                     "creado": time.time(), "editado": None}
+            progreso("Leyendo el audio")
+            audio.wav(cancion, self._ruta_wav(datos))
+            analisis = self._analizar(tmp, datos, progreso)
+            datos["duracion"] = analisis["duration"]
+            if secciones:
+                datos["secciones"] = armar_secciones(secciones, analisis["duration"])
+            self._repartir(datos, analisis)
+            _escribir(tmp / "proyecto.json", datos)
+            with self.candado:
+                _insistir(lambda: tmp.rename(self._libre(self.raiz, datos["nombre"])))
+            return id
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+
+    def _analizar(self, carpeta: Path, datos: dict, progreso=lambda m: None) -> dict:
+        cancion = str(carpeta / datos["cancion"])
+        try:
+            y = analysis.decode(cancion, audio.ffmpeg_path())
+        except RuntimeError as e:
+            raise ValueError("No pude leer el audio de ese archivo.") from e
+        partes = None
+        if datos.get("stems") and separador.available():
+            partes = separador.separate(cancion, audio.ffmpeg_path(), progreso)
+        analisis = analysis.analyze(y, partes, progreso)
+        _escribir(carpeta / "analisis.json", analisis)
+        return analisis
+
+    @staticmethod
+    def _repartir(datos: dict, analisis: dict) -> None:
+        """Fija qué sonido es A, B, C y D: editar secciones no los tiene que barajar."""
+        cancion = {**analisis, "sections": datos.get("secciones") or analisis["sections"]}
+        parte = ScoreRenderer(cancion, Layout(DEFAULT_CONFIG["devices"])).part_of
+        datos["reparto"] = {str(k): int(v) for k, v in parte.items()}
+        datos["reparto_de"] = [analisis["version"], analisis["stems"]]
+
+    # ---------- abrir y guardar ----------
+    def cargar(self, id: str) -> dict:
+        with self.candado:
+            d, datos = self._uno(id)
+            try:
+                analisis = json.loads((d / "analisis.json").read_text(encoding="utf-8"))
+                vigente = analisis["version"] == analysis.VERSION
+            except (OSError, ValueError, KeyError):
+                vigente = False
+            if not vigente:
+                analisis = self._analizar(d, datos)
+            if datos.get("reparto_de") != [analisis["version"], analisis["stems"]]:
+                self._repartir(datos, analisis)
+                _escribir(d / "proyecto.json", datos)
+        return {**analisis, "id": id, "title": datos["nombre"], "reparto": datos["reparto"],
+                "original_sections": analisis["sections"],
+                "sections": datos.get("secciones") or [dict(s) for s in analisis["sections"]]}
+
+    def _cambiar(self, id: str, **cambios) -> None:
+        with self.candado:
+            d, datos = self._uno(id)
+            datos.update(cambios, editado=time.time())
+            _escribir(d / "proyecto.json", datos)
+
+    def guardar_secciones(self, id: str, secciones: list[dict] | None) -> None:
+        """None vuelve a las automáticas."""
+        with self.candado:
+            nuevas = None if secciones is None else armar_secciones(secciones, self._uno(id)[1]["duracion"])
+            self._cambiar(id, secciones=nuevas)
+
+    def renombrar(self, id: str, nombre: str) -> None:
+        nombre = nombre.strip()[:200]
+        if not nombre:
+            raise ValueError("Poné un nombre.")
+        with self.candado:
+            d, _ = self._uno(id)
+            _insistir(lambda: d.rename(self._libre(self.raiz, nombre, propia=d)))
+            self._cambiar(id, nombre=nombre)
+
+    def duplicar(self, id: str) -> str:
+        with self.candado:
+            d, datos = self._uno(id)
+            nuevo = uuid.uuid4().hex[:16]
+            tmp = self.raiz / f".tmp-{nuevo}"
+            try:
+                shutil.copytree(d, tmp)
+                datos.update(id=nuevo, nombre=datos["nombre"] + " (copia)", creado=time.time(), editado=None)
+                _escribir(tmp / "proyecto.json", datos)
+                _insistir(lambda: tmp.rename(self._libre(self.raiz, datos["nombre"])))
+            except BaseException:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
+            return nuevo
+
+    def borrar(self, id: str) -> None:
+        """A la papelera; no se elimina nada."""
+        with self.candado:
+            d, datos = self._uno(id)
+            papelera = self.raiz / PAPELERA
+            papelera.mkdir(exist_ok=True)
+            _insistir(lambda: d.rename(self._libre(papelera, d.name)))
+            if not any(x["huella"] == datos["huella"] for _, x in self._todos()):
+                try:
+                    self._ruta_wav(datos).unlink(missing_ok=True)  # es una copia: se rehace sola
+                except OSError:
+                    pass  # todavía está sonando en alguna página
+
+    # ---------- audio para el navegador ----------
+    def _ruta_wav(self, datos: dict) -> Path:
+        return self.cache / f"{datos['huella']}.wav"
+
+    def wav(self, id: str) -> Path:
+        d, datos = self._uno(id)
+        ruta = self._ruta_wav(datos)
+        with self.candado_wav:  # el navegador pide el audio varias veces a la vez
+            return ruta if ruta.exists() else audio.wav(d / datos["cancion"], ruta)

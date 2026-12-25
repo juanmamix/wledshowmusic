@@ -1,0 +1,19 @@
+# canciones y proyectos propios: no se publican
+proyectos/
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.ogg
+*.opus
+*.aac
+*.mp4
+*.webm
+*.mkv
+
+# configuración de esta PC, registro y archivos temporales
+datos/
+
+__pycache__/
+*.pyc
+.venv/

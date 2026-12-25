@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dibujá tus figuras LED</title>
+<meta name="claude:search" content="Editor para pintar figuras de luz en tiras LED alrededor de una TV y un monitor. Se elige un color, se pintan los LED con el dedo, se asigna el dibujo a un sonido o a un momento de una canción y se copia el resultado.">
+<style>
+  :root { color-scheme: dark; --bg:#0b0b0f; --panel:#16161e; --line:#2c2c3a; --txt:#e6e6f0; --dim:#9696a8; --acc:#29e0ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.45 system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:14px 12px 40px; display:grid; gap:14px; }
+  h1 { font-size:19px; margin:0; }
+  p { margin:0; color:var(--dim); font-size:13px; }
+  h2 { font-size:13px; margin:0 0 4px; color:var(--dim); font-weight:600; }
+  canvas { width:100%; display:block; background:#050507; border-radius:10px; touch-action:none; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button, select, input[type=text], textarea { background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px; font:inherit; padding:9px 12px; }
+  button { cursor:pointer; }
+  button.main { border-color:var(--acc); color:var(--acc); }
+  .sw { width:40px; height:40px; padding:0; border-radius:50%; border:2px solid var(--line); }
+  .sw.on { border-color:#fff; box-shadow:0 0 0 3px var(--acc); }
+  input[type=color] { width:44px; height:40px; background:none; border:0; padding:0; }
+  input[type=text] { width:84px; }
+  label { color:var(--dim); font-size:13px; display:flex; gap:6px; align-items:center; }
+  textarea { width:100%; min-height:90px; font:12px/1.4 ui-monospace, monospace; }
+  #list { display:grid; gap:6px; }
+  .item { display:flex; gap:8px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .item span { flex:1; font-size:14px; }
+  .item button { padding:5px 10px; font-size:13px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dibujá tus figuras LED</h1>
+  <p>Elegí un color y pintá los LED con el dedo. Decí para qué sonido o momento es, guardalo y copiá todo para mandármelo.</p>
+  <div><h2>TV · 91 LEDs</h2><canvas id="c0" aria-label="LEDs de la TV"></canvas></div>
+  <div><h2>Monitor · 47 LEDs</h2><canvas id="c1" aria-label="LEDs del monitor"></canvas></div>
+  <div class="row" id="colors"></div>
+  <div class="row">
+    <button id="fill">Pintar todo</button>
+    <button id="clear">Limpiar</button>
+    <label><input type="checkbox" id="anim"> Ver el efecto</label>
+  </div>
+  <div class="row">
+    <label>Para <select id="para"></select></label>
+    <label>Efecto <select id="efecto">
+      <option value="fijo">fijo</option>
+      <option value="crece">crece desde abajo</option>
+      <option value="gira">gira</option>
+      <option value="parpadea">parpadea</option>
+    </select></label>
+  </div>
+  <div class="row" id="when" hidden>
+    <label>Desde <input type="text" id="desde" placeholder="1:10"></label>
+    <label>Hasta <input type="text" id="hasta" placeholder="1:14"></label>
+  </div>
+  <div class="row"><button class="main" id="save">Guardar dibujo</button><p id="msg" role="status"></p></div>
+  <div id="list"></div>
+  <div class="row">
+    <button class="main" id="copy">Copiar para mandar</button>
+    <button id="send" hidden>Mandar a Claude</button>
+  </div>
+  <textarea id="out" aria-label="Tus dibujos en texto" placeholder="Acá queda el texto de tus dibujos. También podés pegar uno y tocar Cargar."></textarea>
+  <div class="row"><button id="load">Cargar lo pegado</button></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const STRIPS = [ { sides:[16,29,16,30] }, { sides:[8,15,8,16] } ];  // izquierda, arriba, derecha, abajo
+const COLORS = ['#ff1f00','#ffffff','#00e6ff','#26ff00','#b300ff','#ffb300','#0d33ff','#ff3399'];
+const PARTS = ['BOMBO','REDOBLE','PLATILLOS','SONIDO A','SONIDO B','SONIDO C','SONIDO D','AGUDO','MOMENTO'];
+const PLACE = { MOMENTO:'un momento del tema' };
+let color = COLORS[3], figures = [], editing = -1;
+let paint = STRIPS.map(s => Array(s.sides.reduce((a,b) => a+b)).fill(''));
+
+// LED 0 en la esquina de abajo a la izquierda, sentido horario (igual que la app)
+STRIPS.forEach(s => {
+  const [l,t,r,b] = s.sides; s.uv = [];
+  for (let i=0;i<l;i++) s.uv.push([0,(i+.5)/l]);
+  for (let i=0;i<t;i++) s.uv.push([(i+.5)/t,1]);
+  for (let i=0;i<r;i++) s.uv.push([1,1-(i+.5)/r]);
+  for (let i=0;i<b;i++) s.uv.push([1-(i+.5)/b,0]);
+});
+
+function geometry(c) {
+  const w = c.clientWidth, h = Math.round(w*9/16);
+  return { w, h, pad:16 };
+}
+const point = (g, [u,v]) => [g.pad + u*(g.w-2*g.pad), g.pad + (1-v)*(g.h-2*g.pad)];
+
+function draw(now = 0) {
+  const animate = $('anim').checked, effect = $('efecto').value, beat = now/400; // 150 pulsos por minuto
+  STRIPS.forEach((s, si) => {
+    const c = $('c'+si), g = geometry(c), dpr = devicePixelRatio || 1;
+    if (c.width !== Math.round(g.w*dpr)) { c.width = Math.round(g.w*dpr); c.height = Math.round(g.h*dpr); c.style.height = g.h+'px'; }
+    const x = c.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,g.w,g.h);
+    const n = s.uv.length;
+    s.uv.forEach((uv, i) => {
+      let col = paint[si][i];
+      if (animate) {
+        if (effect === 'gira') col = paint[si][(i - Math.floor(beat/2*n) % n + n) % n];
+        if (effect === 'parpadea' && (beat*2)%1 > .5) col = '';
+        if (effect === 'crece' && uv[1] > .15 + .85*(.5-.5*Math.cos(beat*Math.PI))) col = '';
+      }
+      const [px,py] = point(g, uv);
+      x.shadowColor = col || 'transparent'; x.shadowBlur = col ? 14 : 0;
+      x.fillStyle = col || '#33333f';
+      x.beginPath(); x.arc(px, py, col ? 4.5 : 3, 0, 7); x.fill();
+    });
+  });
+}
+let running = false;
+function tick(now) { draw(now); if ($('anim').checked) requestAnimationFrame(tick); else { running = false; draw(); } }
+$('anim').onchange = () => { if ($('anim').checked && !running) { running = true; requestAnimationFrame(tick); } else draw(); };
+
+function brush(si, ev) {
+  const c = $('c'+si), box = c.getBoundingClientRect(), g = geometry(c);
+  const x = ev.clientX - box.left, y = ev.clientY - box.top;
+  STRIPS[si].uv.forEach((uv, i) => { const [px,py] = point(g, uv); if (Math.hypot(px-x, py-y) < 15) paint[si][i] = color; });
+  if (!running) draw();
+  keep();
+}
+[0,1].forEach(si => {
+  const c = $('c'+si);
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); brush(si, e); };
+  c.onpointermove = e => { if (c.hasPointerCapture(e.pointerId)) brush(si, e); };
+});
+
+// ---------- colores ----------
+function swatch(value, label) {
+  const b = document.createElement('button');
+  b.className = 'sw'; b.setAttribute('aria-label', label);
+  b.style.background = value || 'repeating-linear-gradient(45deg,#222 0 5px,#555 5px 10px)';
+  b.onclick = () => { color = value; document.querySelectorAll('.sw').forEach(s => s.classList.toggle('on', s === b)); };
+  if (value === color) b.classList.add('on');
+  $('colors').append(b);
+}
+COLORS.forEach(c => swatch(c, 'Color ' + c));
+swatch('', 'Borrar');
+const custom = document.createElement('input'); custom.type = 'color'; custom.value = '#ff8800'; custom.setAttribute('aria-label','Otro color');
+custom.oninput = () => { color = custom.value; document.querySelectorAll('.sw').forEach(s => s.classList.remove('on')); };
+$('colors').append(custom);
+$('fill').onclick = () => { paint = paint.map(a => a.map(() => color)); draw(); keep(); };
+$('clear').onclick = () => { paint = paint.map(a => a.map(() => '')); draw(); keep(); };
+
+// ---------- guardar, copiar, cargar ----------
+PARTS.forEach(p => $('para').add(new Option(PLACE[p] || p.toLowerCase(), p)));
+$('para').value = 'SONIDO A';
+$('para').onchange = () => { $('when').hidden = $('para').value !== 'MOMENTO'; };
+
+const seconds = text => { const parts = String(text).trim().split(':').map(Number); return text && parts.every(n => !isNaN(n)) ? parts.reduce((a,n) => a*60+n, 0) : null; };
+function pack(leds) {  // {color: "0-15,30"}
+  const out = {};
+  for (let i = 0; i < leds.length; ) {
+    let j = i; while (j+1 < leds.length && leds[j+1] === leds[i]) j++;
+    if (leds[i]) (out[leds[i]] ||= []).push(i === j ? `${i}` : `${i}-${j}`);
+    i = j+1;
+  }
+  Object.keys(out).forEach(k => out[k] = out[k].join(','));
+  return out;
+}
+function unpack(packed, n) {
+  const leds = Array(n).fill('');
+  for (const [col, ranges] of Object.entries(packed || {})) for (const r of String(ranges).split(',')) {
+    const [a, b = a] = r.split('-').map(Number);
+    for (let i = a; i <= b && i < n; i++) if (i >= 0) leds[i] = col;
+  }
+  return leds;
+}
+const text = () => JSON.stringify({ figuras: figures });
+function keep() {
+  try { localStorage.setItem('figuras-wled', JSON.stringify({ figures, paint })); } catch (e) {}
+}
+function list() {
+  $('list').replaceChildren(...figures.map((f, k) => {
+    const row = document.createElement('div'); row.className = 'item';
+    const label = document.createElement('span');
+    label.textContent = (f.para === 'MOMENTO' ? `${f.desde}s a ${f.hasta}s` : f.para.toLowerCase()) + ' · ' + f.efecto;
+    const edit = document.createElement('button'); edit.textContent = 'Editar';
+    edit.onclick = () => {
+      editing = k; $('para').value = f.para; $('para').onchange(); $('efecto').value = f.efecto;
+      $('desde').value = f.desde ?? ''; $('hasta').value = f.hasta ?? '';
+      paint = STRIPS.map((s, i) => unpack(f.tiras[i], s.uv.length)); draw(); $('msg').textContent = 'Editando ese dibujo';
+    };
+    const del = document.createElement('button'); del.textContent = 'Borrar';
+    del.onclick = () => { figures.splice(k, 1); editing = -1; refresh(); };
+    row.append(label, edit, del); return row;
+  }));
+}
+function refresh() { list(); $('out').value = figures.length ? text() : ''; keep(); }
+$('save').onclick = () => {
+  const f = { para: $('para').value, efecto: $('efecto').value, tiras: paint.map(pack) };
+  if (!f.tiras.some(t => Object.keys(t).length)) { $('msg').textContent = 'Primero pintá algún LED'; return; }
+  if (f.para === 'MOMENTO') {
+    f.desde = seconds($('desde').value); f.hasta = seconds($('hasta').value);
+    if (f.desde === null || f.hasta === null || f.hasta <= f.desde) { $('msg').textContent = 'Poné desde y hasta, por ejemplo 1:10 y 1:14'; return; }
+  }
+  if (editing >= 0) figures[editing] = f; else figures.push(f);
+  editing = -1; $('msg').textContent = 'Guardado'; refresh();
+};
+$('copy').onclick = () => {
+  if (!figures.length) { $('msg').textContent = 'Todavía no guardaste ningún dibujo'; return; }
+  const done = () => { $('msg').textContent = 'Copiado. Pegalo en el chat.'; };
+  const manual = () => { $('out').select(); $('msg').textContent = 'Mantené apretado el texto y copialo'; };
+  try { navigator.clipboard.writeText(text()).then(done, manual); } catch (e) { manual(); }
+};
+$('load').onclick = () => {
+  try {
+    const data = JSON.parse($('out').value);
+    figures = data.figuras.filter(f => PARTS.includes(f.para) && Array.isArray(f.tiras));
+    editing = -1; refresh(); $('msg').textContent = `Cargados ${figures.length}`;
+  } catch (e) { $('msg').textContent = 'Ese texto no se pudo leer'; }
+};
+if (window.claude?.use) window.claude.use('room').then(async room => {
+  const can = await room?.canSendToClaudeSession?.().catch(() => 'off');
+  $('send').hidden = can !== 'available';
+  const deliver = 'userActivation' in MessageEvent.prototype ? 'send' : 'stage';
+  $('send').onclick = () => {
+    if (!figures.length) { $('msg').textContent = 'Todavía no guardaste ningún dibujo'; return; }
+    $('msg').textContent = '';
+    room.sendToClaudeSession({ figuras: figures }, { deliver })
+      .then(() => { $('msg').textContent = 'Revisá el chat.'; })
+      .catch(() => { $('msg').textContent = 'Puede que no haya llegado. Usá Copiar.'; });
+  };
+}).catch(() => {});
+
+try {
+  const saved = window.claude?.hot?.data?.figures ? window.claude.hot.data : JSON.parse(localStorage.getItem('figuras-wled'));
+  if (saved) { figures = saved.figures || []; if (saved.paint?.[0]?.length === 91) paint = saved.paint; }
+} catch (e) {}
+window.claude?.hot?.snapshot?.(() => ({ figures, paint }));
+addEventListener('resize', () => draw());
+list(); $('out').value = figures.length ? text() : ''; draw();
+</script>
+</body>
+</html>
