@@ -1,0 +1,51 @@
+// Los cambios hechos a mano: se guardan solos, de a uno por vez, y se pueden deshacer.
+import { api } from './conexion.js';
+
+export class Edicion extends EventTarget {
+  #atras = []; #adelante = []; #clave = null; #cuando = 0; #reloj; #enviando = false; #pendiente = false;
+  estado = 'guardado'; error = '';
+  constructor(id, inicial) { super(); this.id = id; this.e = inicial; }
+
+  /** fn modifica una copia. Con la misma clave, los retoques seguidos cuentan como un solo paso. */
+  cambiar(fn, clave = null) {
+    const nueva = structuredClone(this.e);
+    fn(nueva);
+    if (JSON.stringify(nueva) === JSON.stringify(this.e)) return;
+    const ahora = performance.now();
+    if (!clave || clave !== this.#clave || ahora - this.#cuando > 1200) this.#atras.push(this.e);
+    this.#clave = clave; this.#cuando = ahora; this.#adelante = [];
+    this.#poner(nueva);
+  }
+  get puedeDeshacer() { return this.#atras.length > 0; }
+  get puedeRehacer() { return this.#adelante.length > 0; }
+  deshacer() { this.#mover(this.#atras, this.#adelante); }
+  rehacer() { this.#mover(this.#adelante, this.#atras); }
+  #mover(de, a) {
+    if (!de.length) return;
+    a.push(this.e); this.#clave = null;
+    this.#poner(de.pop());
+  }
+  #poner(e) {
+    this.e = e; this.#pendiente = true; this.#decir('guardando');
+    this.dispatchEvent(new Event('cambio'));
+    clearTimeout(this.#reloj); this.#reloj = setTimeout(() => this.#enviar(), 100);
+  }
+  #decir(estado, error = '') { this.estado = estado; this.error = error; this.dispatchEvent(new Event('estado')); }
+  async #enviar() {
+    if (this.#enviando) return;
+    this.#enviando = true;
+    try {
+      while (this.#pendiente) {
+        this.#pendiente = false;
+        const c = await api('songs/' + this.id, { edicion: this.e });
+        if (!this.#pendiente) { this.#decir('guardado'); this.dispatchEvent(new CustomEvent('guardado', { detail: c })); }
+      }
+    } catch (err) {
+      this.#decir('error', err.message);
+      if (err.red) { this.#pendiente = true; this.#reloj = setTimeout(() => this.#enviar(), 2000); } // la app no está: insistir
+    }
+    this.#enviando = false;
+    if (this.#pendiente && this.estado !== 'error') this.#enviar();
+  }
+  get sinGuardar() { return this.estado !== 'guardado'; }
+}

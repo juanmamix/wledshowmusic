@@ -83,7 +83,7 @@ class ConProyectos(unittest.TestCase):
         self.assertEqual(self.visibles(), ["Tema"])
 
     def test_reanalizar_conserva_lo_corregido(self):
-        self.p.guardar_secciones(self.id, [{"start": 0, "type": "intro"}, {"start": 9.5, "type": "drop"}])
+        self.p.guardar_edicion(self.id, {"secciones": [{"start": 0, "type": "intro"}, {"start": 9.5, "type": "drop"}]})
         antes = self.p.cargar(self.id)
         (self.raiz / "Tema" / "analisis.json").unlink()
         despues = Proyectos(self.raiz, self.base / "cache").cargar(self.id)
@@ -95,7 +95,7 @@ class ConProyectos(unittest.TestCase):
         for malas in ([], [{"start": 0, "type": "nada"}], [{"start": 999, "type": "drop"}],
                       [{"start": float("nan"), "type": "drop"}]):
             with self.assertRaises(ValueError):
-                self.p.guardar_secciones(self.id, malas)
+                self.p.guardar_edicion(self.id, {"secciones": malas})
 
     def test_renombrar_duplicar_borrar(self):
         self.p.renombrar(self.id, "Otro: nombre")

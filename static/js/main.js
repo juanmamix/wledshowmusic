@@ -8,10 +8,12 @@ import { $, avisar, h } from './util.js';
 /** Lo que comparten las vistas: configuración, forma y conexión de las tiras. */
 class Estado extends EventTarget {
   config = null; layout = null; tiras = []; demucs = false;
-  poner({ config, layout, tiras, demucs }) {
-    Object.assign(this, { config, layout, demucs });
+  poner({ config, layout, tiras, demucs, figuras, donde }) {
+    const otraForma = JSON.stringify(layout) !== JSON.stringify(this.layout);
+    Object.assign(this, { config, layout, demucs, figuras, donde });
     if (tiras.length) this.tiras = tiras;
-    this.dispatchEvent(new Event('cambio')); this.dispatchEvent(new Event('tiras'));
+    if (otraForma) this.dispatchEvent(new Event('cambio')); // el retardo y el brillo no cambian lo que se ve
+    this.dispatchEvent(new Event('tiras'));
   }
   apagar() {
     canal.cerrar(); vista?.cerrar(); vista = null;
@@ -38,7 +40,7 @@ async function navegar() {
   vista = nueva;
   $('#vista').replaceChildren(nueva.nodo);
   document.title = nueva.titulo ? `${nueva.titulo} | Show de luces` : 'Show de luces';
-  $('#titulo').replaceChildren(...(id ? [h('button', { onclick: () => { location.hash = '#/'; } }, 'Proyectos')] : []), h('h1', {}, nueva.titulo || 'Show de luces'));
+  $('#titulo').replaceChildren(...(id ? [h('button', { onclick: () => { location.hash = '#/'; } }, 'Proyectos')] : []), h('h1', {}, nueva.titulo || 'Show de luces'), ...(nueva.junto ? [nueva.junto] : []));
 }
 function pintarTiras() {
   $('#estado-tiras').replaceChildren(...(estado.config?.devices || []).map((d, i) => {

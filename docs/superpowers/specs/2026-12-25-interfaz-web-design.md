@@ -213,3 +213,20 @@ Cada etapa se prueba en las tiras antes de seguir.
 Colores, tipografía y espaciado; división en archivos de JavaScript y CSS; forma de las rutas de la API; formato interno
 de las correcciones; y cómo se dibuja la línea de tiempo. Sin dependencias externas en la página: funciona sin internet.
 No tocar `C:\Proyectos\wled-show\spike`.
+
+## Agregado del 25 de diciembre: paleta y notas
+
+Después de probar la etapa 1, Juan pidió dos cosas más.
+
+**Paleta.** Los colores eran demasiado variados y dispersos. Quiere elegir un color principal y que la app sugiera la
+paleta. Su ejemplo: con violeta van blanco, azul y algún rojo; no van verde ni amarillo.
+- Del color principal salen tres sugerencias: "Con acento" (la recomendada), "Un solo color" y "Más contraste".
+- El verde y el amarillo solo aparecen si el principal ya está en esa zona o al lado.
+- La paleta también tiñe el fondo y las subidas. Se puede cambiar el color de un sonido suelto.
+- Los proyectos que ya existen conservan sus colores hasta que él elija. Los nuevos arrancan con una paleta sugerida. **[propuesta]**
+
+**Notas.** Quiere marcar partes con sonidos específicos y dibujar o describir cómo las animaría, para mejorar la app y su
+análisis automático.
+- Se marcan arrastrando en la fila "Notas". Cada una tiene texto, a qué sonido se refiere y un dibujo opcional sobre los LEDs.
+- El dibujo se puede mostrar en el show (es el "momento" de la etapa 3, que se adelanta).
+- `python -m showled.notas` las lista junto con lo que detectó el análisis en ese tramo, para que Claude las lea.

@@ -15,8 +15,9 @@ import time
 import uuid
 from pathlib import Path
 
-from . import analysis, audio, stems as separador
+from . import analysis, audio, paleta, stems as separador
 from .config import DEFAULT_CONFIG
+from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
 from .layout import Layout
 from .render import TYPES
 from .score import ScoreRenderer
@@ -52,24 +53,6 @@ def leer_secciones(texto: str) -> list[dict]:
     return out
 
 
-def armar_secciones(secciones: list[dict], duracion: float) -> list[dict]:
-    """Valida, ordena y completa el final de cada una."""
-    out = []
-    for s in secciones:
-        inicio = float(s["start"])
-        if s["type"] not in TYPES or not 0 <= inicio < duracion:
-            raise ValueError("Sección inválida")
-        out.append({"start": inicio, "type": s["type"], "group": int(s.get("group", 0)),
-                    "level": float(s.get("level", 0.5))})
-    if not out:
-        raise ValueError("Tiene que haber al menos una sección")
-    out.sort(key=lambda s: s["start"])
-    out[0]["start"] = 0.0
-    for a, b in zip(out, out[1:] + [{"start": duracion}]):
-        a["end"] = b["start"]
-    return [s for s in out if s["end"] > s["start"]]
-
-
 def huella(archivo: Path) -> str:
     h = hashlib.sha1()
     with open(archivo, "rb") as f:
@@ -98,6 +81,7 @@ def _insistir(accion):
 class Proyectos:
     def __init__(self, raiz: Path, cache: Path):
         self.raiz, self.cache = Path(raiz), Path(cache)
+        self._leido: tuple | None = None
         self.raiz.mkdir(parents=True, exist_ok=True)
         self.candado, self.candado_wav = threading.RLock(), threading.Lock()
         for resto in self.raiz.glob(".tmp-*"):  # altas que se cortaron; las de hoy pueden estar en curso
@@ -167,8 +151,9 @@ class Proyectos:
             audio.wav(cancion, self._ruta_wav(datos))
             analisis = self._analizar(tmp, datos, progreso)
             datos["duracion"] = analisis["duration"]
-            if secciones:
-                datos["secciones"] = armar_secciones(secciones, analisis["duration"])
+            principal = paleta.principal_para(analisis["note"], analisis["presence"])
+            datos.update(limpiar({"secciones": secciones or None, "paleta": {"principal": principal, "tipo": "acento"}},
+                                 analisis["duration"]))
             self._repartir(datos, analisis)
             _escribir(tmp / "proyecto.json", datos)
             with self.candado:
@@ -194,28 +179,49 @@ class Proyectos:
     @staticmethod
     def _repartir(datos: dict, analisis: dict) -> None:
         """Fija qué sonido es A, B, C y D: editar secciones no los tiene que barajar."""
-        cancion = {**analisis, "sections": datos.get("secciones") or analisis["sections"]}
+        cancion = {**analisis, "sections": Proyectos._secciones(datos, analisis)}
         parte = ScoreRenderer(cancion, Layout(DEFAULT_CONFIG["devices"])).part_of
         datos["reparto"] = {str(k): int(v) for k, v in parte.items()}
         datos["reparto_de"] = [analisis["version"], analisis["stems"]]
 
+    @staticmethod
+    def _secciones(datos: dict, analisis: dict) -> list[dict]:
+        if datos.get("secciones"):
+            return armar_secciones(datos["secciones"], analisis["duration"])
+        return [dict(s) for s in analisis["sections"]]
+
     # ---------- abrir y guardar ----------
+    def _analisis(self, d: Path, datos: dict) -> dict:
+        """El guardado, sin volver a leerlo mientras no cambie: se pide en cada retoque."""
+        ruta = d / "analisis.json"
+        try:
+            marca = (str(ruta), ruta.stat().st_mtime_ns)
+            if self._leido and self._leido[0] == marca:
+                return self._leido[1]
+            analisis = json.loads(ruta.read_text(encoding="utf-8"))
+            if analisis["version"] == analysis.VERSION:
+                self._leido = (marca, analisis)
+                return analisis
+        except (OSError, ValueError, KeyError):
+            pass
+        return self._analizar(d, datos)
+
     def cargar(self, id: str) -> dict:
+        """Análisis más todo lo corregido. No modificar las listas del análisis: se comparten."""
         with self.candado:
             d, datos = self._uno(id)
-            try:
-                analisis = json.loads((d / "analisis.json").read_text(encoding="utf-8"))
-                vigente = analisis["version"] == analysis.VERSION
-            except (OSError, ValueError, KeyError):
-                vigente = False
-            if not vigente:
-                analisis = self._analizar(d, datos)
+            analisis = self._analisis(d, datos)
             if datos.get("reparto_de") != [analisis["version"], analisis["stems"]]:
                 self._repartir(datos, analisis)
                 _escribir(d / "proyecto.json", datos)
-        return {**analisis, "id": id, "title": datos["nombre"], "reparto": datos["reparto"],
-                "original_sections": analisis["sections"],
-                "sections": datos.get("secciones") or [dict(s) for s in analisis["sections"]]}
+        edicion = {k: datos.get(k, VACIA[k]) for k in CAMPOS}
+        if edicion["secciones"]:
+            edicion["secciones"] = [{"start": s["start"], "type": s["type"]} for s in edicion["secciones"]]
+        figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
+                   for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
+        return {**analisis, "id": id, "title": datos["nombre"], "reparto": datos["reparto"], "edicion": edicion,
+                "sections": self._secciones(datos, analisis), "figuras": figuras,
+                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes")}}
 
     def _cambiar(self, id: str, **cambios) -> None:
         with self.candado:
@@ -223,11 +229,10 @@ class Proyectos:
             datos.update(cambios, editado=time.time())
             _escribir(d / "proyecto.json", datos)
 
-    def guardar_secciones(self, id: str, secciones: list[dict] | None) -> None:
-        """None vuelve a las automáticas."""
+    def guardar_edicion(self, id: str, edicion: dict) -> None:
+        """La edición completa. Si algo no es válido, no cambia nada."""
         with self.candado:
-            nuevas = None if secciones is None else armar_secciones(secciones, self._uno(id)[1]["duracion"])
-            self._cambiar(id, secciones=nuevas)
+            self._cambiar(id, **limpiar(edicion, self._uno(id)[1]["duracion"]))
 
     def renombrar(self, id: str, nombre: str) -> None:
         nombre = nombre.strip()[:200]

@@ -4,6 +4,9 @@ export class Escenario {
     this.canvas = canvas; this.x = canvas.getContext('2d');
     this.halo = document.createElement('canvas'); this.hx = this.halo.getContext('2d');
     this.colores = null; this.tiras = [];
+    canvas.onpointerdown = e => { if (this.pintura && !e.button) { canvas.setPointerCapture(e.pointerId); this.previo = null; this.pincel(e); } };
+    canvas.onpointermove = e => { if (this.pintura && canvas.hasPointerCapture(e.pointerId)) this.pincel(e); };
+    canvas.onpointerup = () => { if (this.pintura) this.alPintar?.(); };
     this.vigia = new ResizeObserver(() => this.medir());
     this.vigia.observe(canvas);
   }
@@ -11,7 +14,26 @@ export class Escenario {
   poner(tiras) { this.tiras = tiras; this.colores = null; this.medir(); }
   cuadro(bytes) {
     if (bytes.length !== 3 * this.tiras.reduce((n, t) => n + t.uv.length, 0)) return;
-    this.colores = bytes; this.dibujar();
+    this.colores = bytes; if (!this.pintura) this.dibujar();
+  }
+  /** pintura: un color ('' = apagado) por LED de cada tira. Mientras se dibuja, reemplaza a la vista previa. */
+  dibujarEn(pintura, alPintar) {
+    this.pintura = pintura; this.alPintar = alPintar;
+    this.canvas.classList.toggle('pintando', !!pintura);
+    this.dibujar();
+  }
+  pincel(e) {
+    const r = this.canvas.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top], a = this.previo || p;
+    const pasos = Math.max(1, Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / 6));
+    this.tiras.forEach((t, i) => {
+      const b = this.cajas.get(t);
+      t.uv.forEach(([u, v], j) => {
+        const x = b.x + u * b.w, y = b.y + (1 - v) * b.h;
+        for (let k = 0; k <= pasos; k++)
+          if (Math.hypot(a[0] + (p[0] - a[0]) * k / pasos - x, a[1] + (p[1] - a[1]) * k / pasos - y) < 14) { this.pintura[i][j] = this.color || ''; break; }
+      });
+    });
+    this.previo = p; this.dibujar();
   }
   medir() {
     const c = this.canvas, W = c.clientWidth, H = c.clientHeight, dpr = devicePixelRatio || 1;
@@ -41,10 +63,11 @@ export class Escenario {
     hx.globalCompositeOperation = 'lighter';
     const puntos = [];
     let i = 0;
-    for (const t of this.tiras) {
+    for (const [n, t] of this.tiras.entries()) {
       const b = this.cajas.get(t);
-      for (const [u, v] of t.uv) {
-        const rgb = this.colores ? [this.colores[i], this.colores[i + 1], this.colores[i + 2]] : [0, 0, 0];
+      for (const [j, [u, v]] of t.uv.entries()) {
+        const pintado = this.pintura?.[n][j];
+        const rgb = this.pintura ? (pintado ? [1, 3, 5].map(k => parseInt(pintado.slice(k, k + 2), 16)) : [0, 0, 0]) : this.colores ? [this.colores[i], this.colores[i + 1], this.colores[i + 2]] : [0, 0, 0];
         i += 3;
         const px = b.x + u * b.w, py = b.y + (1 - v) * b.h, luz = Math.max(...rgb);
         puntos.push([px, py, rgb, luz]);

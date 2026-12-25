@@ -14,22 +14,23 @@ from pathlib import Path
 import numpy as np
 from aiohttp import WSMsgType, web
 
-from . import audio, sources, stems, wled
+from . import audio, paleta, sources, stems, wled
 from .config import DEFAULT_CONFIG, clean_config  # noqa: F401  (los usan preview y tools)
 from .layout import default_sides
 from .motor import CALIBRAR, Motor, Sesion
 from .proyectos import Proyectos
 from .render import TYPES
-from .score import PARTS
+from .score import DONDE, FIGURAS, PARTS
 
 ROOT = Path(__file__).resolve().parent.parent
 CADA_CUANTO_CONSULTAR = 10.0
 
 
 def pistas(dibujo) -> list[dict]:
-    """Lo que hace cada parte a lo largo del tema, para la línea de tiempo."""
-    out = [{"nombre": n, "lugar": donde, "color": "#" + "".join(f"{round(255 * c):02x}" for c in color)}
-           for n, donde, color in PARTS]
+    """Cómo se ve cada parte y qué hace a lo largo del tema, para el panel y la línea de tiempo."""
+    zona = lambda p: next(k for k, z in dibujo.zonas.items() if z is p["zona"])
+    out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"], "figura": p["figura"],
+            "donde": zona(p), "intensidad": p["intensidad"]} for i, p in enumerate(dibujo.partes)]
     for i, clase in {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}.items():
         out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
     for i in (3, 4, 5, 6):
@@ -144,7 +145,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
     async def state():
         return {"config": motor.config, "layout": layout_info(), "tiras": estado_tiras,
                 "songs": await asyncio.to_thread(biblioteca.listar),
-                "tipos": TYPES, "demucs": stems.available()}
+                "tipos": TYPES, "figuras": FIGURAS, "donde": DONDE, "demucs": stems.available()}
 
     async def index(_):
         return web.FileResponse(ROOT / "static" / "index.html")
@@ -276,20 +277,21 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
     # ---------- proyectos ----------
     def abrir(id: str) -> dict:
         song = motor.preparar(id)
-        datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "downbeat")}
-        return {**datos, "loud": resumen(song["loud"]), "pistas": pistas(motor.dibujo(id))}
+        datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "edicion")}
+        dibujo = motor.dibujo(id)
+        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(dibujo)}
 
     async def get_song(request):
         return web.json_response(await asyncio.to_thread(abrir, request.match_info["id"]))
 
     async def post_song(request):
-        """Edición manual de las secciones."""
+        """Guarda la edición completa y devuelve cómo quedó el show."""
         id, body = request.match_info["id"], await cuerpo(request)
-        if body.get("reset"):
-            await asyncio.to_thread(biblioteca.guardar_secciones, id, None)
-        elif "sections" in body:
-            await asyncio.to_thread(biblioteca.guardar_secciones, id, body["sections"])
+        await asyncio.to_thread(biblioteca.guardar_edicion, id, body["edicion"])
         return web.json_response(await asyncio.to_thread(abrir, id))
+
+    async def get_paletas(request):
+        return web.json_response({"paletas": paleta.sugerir(request.query.get("color", ""))})
 
     async def post_accion(request):
         id, accion = request.match_info["id"], request.match_info["accion"]
@@ -354,7 +356,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.post("/api/youtube", post_youtube), web.get("/api/jobs/{job}", get_job),
         web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
         web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta}", post_accion),
-        web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
+        web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")
 

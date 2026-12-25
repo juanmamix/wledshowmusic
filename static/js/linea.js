@@ -1,71 +1,187 @@
-// Línea de tiempo: secciones, energía y lo que hace cada sonido. En esta etapa solo se mira y se salta.
+// Línea de tiempo: secciones, energía, lo que hace cada sonido y las notas. Con acercamiento y edición.
 import { h, hora } from './util.js';
 
-const MARGEN = 112, ALTO_SEC = 34, ALTO_ENERGIA = 38;
+const MARGEN = 112, ALTO_SEC = 34, ALTO_ENERGIA = 34, ALTO_NOTAS = 34;
 // cuánto "enciende" cada tipo de sección
 const LUZ = { calma: .10, final: .14, intro: .20, estrofa: .34, coro: .55, subida: .72, drop: 1 };
 export const NOMBRES = { intro: 'Intro', estrofa: 'Estrofa', coro: 'Coro', subida: 'Subida', drop: 'Drop', calma: 'Calma', final: 'Final' };
+export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-d])$/, m => m.toUpperCase());
 
 export class Linea {
-  constructor(alSaltar) {
+  /** a: {saltar(t), elegir(que), secciones() -> [{start,end,type}], notas(), moverBorde(i, t), moverNota(id, desde, hasta), crearNota(desde, hasta), elegido()} */
+  constructor(a) {
+    this.a = a;
     this.canvas = h('canvas'); this.aguja = h('div', { class: 'aguja' }); this.hora = h('div', { class: 'hora', hidden: true });
     this.nodo = h('div', { class: 'linea', role: 'slider', tabindex: '0', 'aria-label': 'Posición en la canción', 'aria-valuemin': '0' },
-      this.canvas, this.aguja, this.hora);
-    const enNombres = e => e.clientX - this.nodo.getBoundingClientRect().left < MARGEN;
-    this.nodo.onpointerdown = e => { if (e.button || enNombres(e)) return; this.nodo.setPointerCapture(e.pointerId); alSaltar(this.tiempo(e)); };
-    this.nodo.onpointermove = e => {
-      const t = this.tiempo(e), arrastra = this.nodo.hasPointerCapture(e.pointerId);
-      this.hora.hidden = !arrastra && enNombres(e); this.hora.textContent = hora(t, true);
-      this.hora.style.left = Math.max(MARGEN + 24, this.x(t)) + 'px';
-      if (arrastra) alSaltar(t);
-    };
+      this.canvas, h('div', { class: 'pista-aguja' }, this.aguja), this.hora);
+    this.nodo.onpointerdown = e => this.apretar(e);
+    this.nodo.onpointermove = e => this.mover_puntero(e);
+    this.nodo.onpointerup = () => this.soltar();
+    this.nodo.onpointercancel = () => { this.gesto = null; this.dibujar(); };
     this.nodo.onpointerleave = () => { this.hora.hidden = true; };
+    this.nodo.addEventListener('wheel', e => {
+      e.preventDefault();
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.correr((e.deltaX || e.deltaY) / this.ancho * this.visible);
+      else this.acercar(Math.exp(e.deltaY * 0.0015), this.tiempo(e));
+    }, { passive: false });
     this.vigia = new ResizeObserver(() => this.dibujar());
     this.vigia.observe(this.nodo);
   }
   cerrar() { this.vigia.disconnect(); }
-  poner(c) { this.c = c; this.nodo.setAttribute('aria-valuemax', c.duration); this.dibujar(); }
-  get ancho() { return this.nodo.clientWidth - MARGEN; }
-  x(t) { return MARGEN + t / this.c.duration * this.ancho; }
-  tiempo(e) {
-    const px = e.clientX - this.nodo.getBoundingClientRect().left - MARGEN;
-    return Math.max(0, Math.min(1, px / this.ancho)) * this.c.duration;
+  poner(c) {
+    this.c = c;
+    this.visible ??= c.duration; this.desde ??= 0;
+    this.nodo.setAttribute('aria-valuemax', c.duration); this.dibujar();
   }
-  mover(t) {
+  // ---------- tiempo y píxeles ----------
+  get ancho() { return Math.max(1, this.nodo.clientWidth - MARGEN); }
+  x(t) { return MARGEN + (t - this.desde) / this.visible * this.ancho; }
+  punto(e) { const r = this.nodo.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  tiempo(e) { return Math.max(0, Math.min(this.c.duration, this.desde + (this.punto(e)[0] - MARGEN) / this.ancho * this.visible)); }
+  acercar(factor, centro = this.t ?? 0) {
+    const antes = this.visible;
+    this.visible = Math.max(4, Math.min(this.c.duration, antes * factor));
+    this.desde = centro - (centro - this.desde) * this.visible / antes;
+    this.correr(0);
+  }
+  correr(dt) {
+    this.desde = Math.max(0, Math.min(this.c.duration - this.visible, this.desde + dt));
+    this.dibujar(); this.mover(this.t ?? 0);
+  }
+  /** Al medio pulso más cercano, salvo con Alt. */
+  pegar(t, e, medios = true) {
+    if (e.altKey) return Math.round(t * 1000) / 1000;
+    const b = this.c.beats;
+    let mejor = t, dist = Infinity;
+    for (let i = 0; i < b.length; i++) for (const x of medios && i + 1 < b.length ? [b[i], (b[i] + b[i + 1]) / 2] : [b[i]])
+      if (Math.abs(x - t) < dist) { dist = Math.abs(x - t); mejor = x; }
+    return Math.round((dist < 1 ? mejor : t) * 1000) / 1000;
+  }
+  // ---------- gestos ----------
+  /** Qué hay debajo del puntero. */
+  debajo(e) {
+    const [px, py] = this.punto(e), H = this.nodo.clientHeight, t = this.tiempo(e);
+    if (px < MARGEN) {
+      const i = Math.floor((py - this.arriba) / this.fila);
+      return i >= 0 && i < this.c.pistas.length ? { que: 'nombre', parte: i } : { que: 'nada' };
+    }
+    if (py < ALTO_SEC) {
+      const s = this.a.secciones(), i = s.findIndex((x, k) => k && Math.abs(this.x(x.start) - px) <= 6);
+      return i > 0 ? { que: 'borde', i } : { que: 'seccion', i: s.findLastIndex(x => x.start <= t) };
+    }
+    if (py > H - ALTO_NOTAS) {
+      const cerca = (n, v) => Math.abs(this.x(v) - px) <= 6, notas = this.a.notas().toReversed();
+      const punta = notas.find(n => cerca(n, n.desde) || cerca(n, n.hasta));
+      const n = notas.find(n => n.desde <= t && t <= n.hasta);
+      if (punta && (!n || n === punta)) return { que: 'punta', n: punta, fin: cerca(punta, punta.hasta) };
+      return n ? { que: 'nota', n } : { que: 'notas' };
+    }
+    return { que: 'tiempo' };
+  }
+  apretar(e) {
+    if (e.button) return;
+    const d = this.debajo(e), t = this.tiempo(e);
+    if (d.que === 'nada') return;
+    if (d.que === 'nombre') return this.a.elegir({ tipo: 'parte', parte: d.parte });
+    this.nodo.setPointerCapture(e.pointerId);
+    if (d.que === 'seccion') { this.a.elegir({ tipo: 'seccion', t }); this.a.saltar(t); }
+    else if (d.que === 'nota') { this.a.elegir({ tipo: 'nota', id: d.n.id }); this.a.saltar(d.n.desde); }
+    else if (d.que === 'tiempo') { this.gesto = { que: 'tiempo' }; this.a.saltar(t); }
+    else this.gesto = { ...d, x0: e.clientX, desde: this.pegar(t, e), hasta: null, t0: t };
+  }
+  mover_puntero(e) {
+    const g = this.gesto, t = this.tiempo(e);
+    if (!g) {
+      const d = this.debajo(e).que;
+      this.nodo.style.cursor = { borde: 'ew-resize', punta: 'ew-resize', notas: 'crosshair', nada: 'default' }[d] || 'pointer';
+      this.hora.hidden = d === 'nada' || d === 'nombre';
+    } else if (g.que === 'tiempo') this.a.saltar(t);
+    else if (Math.abs(e.clientX - g.x0) > 3 || g.movido) {
+      g.movido = true;
+      if (g.que === 'borde') this.a.moverBorde(g.i, this.pegar(t, e, false));
+      else if (g.que === 'punta') {
+        const v = this.pegar(t, e);
+        if (g.fin ? v > g.n.desde + 0.05 : v < g.n.hasta - 0.05) this.a.moverNota(g.n.id, g.fin ? { hasta: v } : { desde: v });
+      } else { g.hasta = this.pegar(t, e); this.dibujar(); }
+    }
+    this.hora.textContent = hora(t, true);
+    this.hora.style.left = Math.max(MARGEN + 24, Math.min(this.nodo.clientWidth - 30, this.x(t))) + 'px';
+  }
+  soltar() {
+    const g = this.gesto;
+    this.gesto = null;
+    if (g?.que === 'notas') {
+      const [a, b] = [g.desde, g.hasta ?? g.desde].sort((x, y) => x - y);
+      if (b - a > 0.05) this.a.crearNota(a, b); else if (!g.movido) this.a.saltar(g.t0);
+      this.dibujar();
+    }
+  }
+  mover(t, sonando = false) {
     if (!this.c) return;
-    this.aguja.style.transform = `translateX(${this.x(t)}px)`;
+    this.t = t;
+    // con la vista acercada, seguir a la aguja mientras suena
+    if (sonando && !this.gesto && this.visible < this.c.duration && (t > this.desde + this.visible * .95 || t < this.desde)) this.correr(t - this.desde - this.visible * .1);
+    const x = this.x(t) - MARGEN;
+    this.aguja.style.transform = `translateX(${x}px)`; this.aguja.hidden = x < 0 || x > this.ancho;
     const v = Math.round(t);
     if (v !== this.dicho) { this.dicho = v; this.nodo.setAttribute('aria-valuenow', v); this.nodo.setAttribute('aria-valuetext', hora(t)); }
   }
+  // ---------- dibujo ----------
   dibujar() {
     const { c, canvas } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = devicePixelRatio || 1;
     if (!c || !W) return;
     canvas.width = W * dpr; canvas.height = H * dpr;
-    const g = canvas.getContext('2d');
+    const g = canvas.getContext('2d'), elegido = this.a.elegido(), hastaT = this.desde + this.visible;
     g.scale(dpr, dpr); g.textBaseline = 'middle';
     const letra = n => { g.font = `${n}px Bahnschrift, "Segoe UI", sans-serif`; };
-    for (const s of c.sections) {
+    const base = ALTO_SEC + ALTO_ENERGIA + 4;
+    this.arriba = base + 6; this.fila = (H - this.arriba - ALTO_NOTAS - 6) / c.pistas.length;
+    const yNotas = H - ALTO_NOTAS;
+
+    letra(14);
+    g.fillStyle = '#a9aeb9'; g.fillText('Secciones', 12, ALTO_SEC / 2 + 1); g.fillText('Energía', 12, base - ALTO_ENERGIA / 2); g.fillText('Notas', 12, yNotas + ALTO_NOTAS / 2);
+    c.pistas.forEach((p, i) => {
+      const y = this.arriba + i * this.fila + this.fila / 2, sel = elegido.tipo === 'parte' && elegido.parte === i;
+      g.fillStyle = p.encendida ? p.color : '#4a4e57'; g.fillRect(12, y - 5, 10, 10);
+      g.fillStyle = sel ? '#ffcf8a' : p.encendida ? '#eceef2' : '#7d828d'; g.fillText(nombreParte(p), 29, y + 1);
+    });
+    g.save(); g.beginPath(); g.rect(MARGEN, 0, W - MARGEN, H); g.clip();
+    for (const s of this.a.secciones()) {
       const a = this.x(s.start), b = this.x(s.end), k = LUZ[s.type];
+      if (b < MARGEN || a > W) continue;
       g.fillStyle = `color-mix(in srgb, #ffcf8a ${k * 100}%, #34373e)`;
       g.fillRect(a, 0, Math.max(1, b - a - 1), ALTO_SEC);
+      if (elegido.tipo === 'seccion' && elegido.t >= s.start && elegido.t < s.end) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(a + 1, 1, b - a - 3, ALTO_SEC - 2); }
       letra(15);
-      const texto = NOMBRES[s.type];
-      if (g.measureText(texto).width + 12 < b - a) { g.fillStyle = k > .5 ? '#231a0b' : '#eceef2'; g.fillText(texto, a + 6, ALTO_SEC / 2 + 1); }
+      const texto = NOMBRES[s.type], izq = Math.max(a, MARGEN);
+      if (g.measureText(texto).width + 12 < b - izq) { g.fillStyle = k > .5 ? '#231a0b' : '#eceef2'; g.fillText(texto, izq + 6, ALTO_SEC / 2 + 1); }
     }
     g.fillStyle = '#5b606b';
-    const base = ALTO_SEC + ALTO_ENERGIA + 4, paso = this.ancho / c.loud.length;
-    c.loud.forEach((v, i) => g.fillRect(MARGEN + i * paso, base - v * ALTO_ENERGIA, paso + .5, v * ALTO_ENERGIA));
-    const fila = (H - base - 8) / c.pistas.length;
+    const paso = c.duration / c.loud.length;
+    c.loud.forEach((v, i) => { if ((i + 1) * paso >= this.desde && i * paso <= hastaT) g.fillRect(this.x(i * paso), base - v * ALTO_ENERGIA, paso / this.visible * this.ancho + .5, v * ALTO_ENERGIA); });
     c.pistas.forEach((p, i) => {
-      const y = base + 6 + i * fila;
-      letra(14); g.fillStyle = '#a9aeb9';
-      g.fillText(p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-d])$/, m => m.toUpperCase()), 12, y + fila / 2);
-      g.fillStyle = '#ffffff0a'; g.fillRect(MARGEN, y + 1, this.ancho, fila - 3);
-      g.fillStyle = p.color;
-      for (const [a, b] of p.tramos || []) g.fillRect(this.x(a), y + 4, Math.max(1.5, this.x(b) - this.x(a) - .5), fila - 9);
-      for (const [t, f] of p.golpes || []) { g.globalAlpha = .45 + .55 * f; g.fillRect(this.x(t), y + 4, 2, fila - 9); }
-      g.globalAlpha = 1;
+      const y = this.arriba + i * this.fila, alto = this.fila - 7;
+      g.globalAlpha = 1; g.fillStyle = '#ffffff0a'; g.fillRect(MARGEN, y + 1, this.ancho, this.fila - 3);
+      const apagada = p.encendida ? 1 : .25;
+      g.fillStyle = p.color; g.globalAlpha = apagada;
+      for (const [a, b] of p.tramos || []) if (b >= this.desde && a <= hastaT) g.fillRect(this.x(a), y + 3, Math.max(1.5, this.x(b) - this.x(a) - .5), alto);
+      for (const [t, f] of p.golpes || []) if (t >= this.desde && t <= hastaT) { g.globalAlpha = apagada * (.45 + .55 * f); g.fillRect(this.x(t), y + 3, Math.max(2, Math.min(5, this.ancho / this.visible * .05)), alto); }
     });
-    letra(14); g.fillStyle = '#a9aeb9'; g.fillText('Secciones', 12, ALTO_SEC / 2 + 1); g.fillText('Energía', 12, base - ALTO_ENERGIA / 2);
+    g.globalAlpha = 1;
+    if (this.visible < 40) { // de cerca se ven los pulsos; el 1 de cada compás, más marcado
+      c.beats.forEach((t, i) => { if (t >= this.desde && t <= hastaT) { g.fillStyle = (i - c.downbeat) % 4 === 0 ? '#ffffff55' : '#ffffff1c'; g.fillRect(this.x(t), ALTO_SEC, 1, yNotas - ALTO_SEC); } });
+    }
+    g.fillStyle = '#ffffff0a'; g.fillRect(MARGEN, yNotas, this.ancho, ALTO_NOTAS);
+    const notas = this.a.notas();
+    if (!notas.length && !this.gesto) { letra(14); g.fillStyle = '#a9aeb9'; g.fillText('Arrastrá acá para marcar un pedazo y contar cómo lo animarías', MARGEN + 10, yNotas + ALTO_NOTAS / 2); }
+    const bloque = (a, b, color, texto, sel) => {
+      const x = this.x(a), w = Math.max(3, this.x(b) - x);
+      g.fillStyle = `color-mix(in srgb, ${color} 45%, #24262b)`; g.fillRect(x, yNotas + 3, w, ALTO_NOTAS - 6);
+      g.strokeStyle = sel ? '#fff' : color; g.lineWidth = sel ? 2 : 1; g.strokeRect(x + .5, yNotas + 3.5, w - 1, ALTO_NOTAS - 7);
+      if (w > 24) { g.save(); g.beginPath(); g.rect(x, yNotas, w - 5, ALTO_NOTAS); g.clip(); letra(14); g.fillStyle = '#fff'; g.fillText(texto, Math.max(x, MARGEN) + 6, yNotas + ALTO_NOTAS / 2 + 1); g.restore(); }
+    };
+    for (const n of notas) bloque(n.desde, n.hasta, n.parte === null ? '#a9aeb9' : c.pistas[n.parte].color, n.texto || 'Sin texto', elegido.tipo === 'nota' && elegido.id === n.id);
+    if (this.gesto?.que === 'notas' && this.gesto.hasta !== null) bloque(Math.min(this.gesto.desde, this.gesto.hasta), Math.max(this.gesto.desde, this.gesto.hasta), '#ffcf8a', '', true);
+    g.restore();
   }
 }

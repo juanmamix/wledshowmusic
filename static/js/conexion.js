@@ -6,7 +6,7 @@ export async function api(ruta, cuerpo, crudo = false) {
       method: 'POST', body: crudo ? cuerpo : JSON.stringify(cuerpo),
       headers: crudo ? {} : { 'Content-Type': 'application/json' },
     });
-  } catch { throw new Error('La app no responde.'); }
+  } catch { throw Object.assign(new Error('La app no responde.'), { red: true }); }
   const datos = await r.json().catch(() => ({ error: `La app respondió ${r.status}.` }));
   if (!r.ok) throw new Error(datos.error || `La app respondió ${r.status}.`);
   return datos;

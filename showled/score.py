@@ -11,6 +11,7 @@ from bisect import bisect_right
 import numpy as np
 from scipy.signal import find_peaks
 
+from . import paleta
 from .render import WHITE, Renderer, _over, _pulse
 
 # nombre, dónde, color
@@ -25,6 +26,14 @@ PARTS = [
     ("AGUDO", "barrido", (1.00, 0.20, 0.60)),
 ]
 VOICE_COUNT = 5  # A, B, C, D y el fondo
+FIGURAS = {
+    "base": "Desde abajo", "todo": "Pantalla entera", "puntos": "Puntos que saltan", "barras": "Barras que suben",
+    "cierre": "Esquinas al centro", "giro": "Dos puntos que giran", "barrido": "Barrido",
+}
+DONDE = {"tv": "TV", "monitor": "Monitor", "las dos": "Las dos"}
+# (figura, dónde) de cada parte si no se edita, en el orden de PARTS
+DE_FABRICA = [("base", "tv"), ("todo", "monitor"), ("puntos", "monitor"), ("barras", "tv"), ("barras", "monitor"),
+              ("cierre", "tv"), ("giro", "monitor"), ("barrido", "las dos")]
 
 
 def find_voices(harmonic: np.ndarray, high_flux: np.ndarray, sr: int, hop: int,
@@ -87,25 +96,45 @@ class ScoreRenderer(Renderer):
 
     def __init__(self, song, layout, *, strobes=True, figures=None):
         super().__init__(song, layout, strobes=strobes)
-        self.custom, self.moments = load_figures(figures, layout)
+        self.custom, self.moments = load_figures(figures or song.get("figuras"), layout)
         v = song["voices"]
         self.slots = v["slots"]
         rank = layout.rank[layout.dev.astype(int)]
         self.tv = rank == 0
         self.mon = rank == 1 if len(layout.counts) > 1 else rank == 0
+        self.zonas = {"tv": self.tv, "monitor": self.mon, "las dos": np.ones(layout.n, dtype=bool)}
+        self._configurar_partes(song)
+        self.downbeat = (song["downbeat"] + int(song.get("compas") or 0)) % 4
         self.labels = self._steady(np.array(v["labels"]))
         saved = song.get("reparto")  # el proyecto lo deja fijo: editar secciones no baraja los sonidos
         self.part_of = {int(k): v for k, v in saved.items()} if saved else self._assign(self.labels)
-        self.halftime = 136 <= song["tempo"] <= 156
+        medio = song.get("medio_tiempo")
+        self.halftime = 136 <= song["tempo"] <= 156 if medio is None else bool(medio)
+        self.tandas = self._tandas()
         self.hits = self._drum_hits()
         self.hits["highs"] = v["highs"]
         self.hit_times = {k: [h[0] for h in val] for k, val in self.hits.items()}
 
     # ---------- preparación ----------
+    def _configurar_partes(self, song) -> None:
+        """Junta lo de fábrica, la paleta y lo editado a mano, en ese orden."""
+        p = song.get("paleta")
+        tonos = paleta.colores(p["principal"], p["tipo"]) if p else None
+        self.tinte = np.array(tonos["principal"]) if tonos else None
+        self.fondo = np.array(tonos["fondo"]) if tonos else np.array((0.05, 0.10, 0.55))
+        editadas = song.get("partes") or {}
+        self.partes = []
+        for i, (figura, donde) in enumerate(DE_FABRICA):
+            e = editadas.get(str(i), {})
+            color = paleta.rgb(e["color"]) if e.get("color") else (tonos["partes"][i] if tonos else PARTS[i][2])
+            self.partes.append({"encendida": e.get("encendida", True), "figura": e.get("figura") or figura,
+                                "zona": self.zonas[e.get("donde") or donde], "color": np.array(color),
+                                "intensidad": float(e.get("intensidad", 1.0))})
+
     def _steady(self, labels: np.ndarray) -> np.ndarray:
         """Si en una frase de 4 compases una posición casi siempre suena igual, que se vea igual."""
         out = labels.copy()
-        first = bisect_right(self.slots, self.beats[self.song["downbeat"]] - 0.05)
+        first = bisect_right(self.slots, self.beats[self.downbeat] - 0.05)
         for block in range(first, len(out), 32):
             for pos in range(8):
                 idx = np.arange(block + pos, min(block + 32, len(out)), 8)
@@ -124,6 +153,14 @@ class ScoreRenderer(Renderer):
         order = sorted(set(labels[labels >= 0].tolist()), key=lambda c: -(pool == c).sum())
         return {c: 3 + i for i, c in enumerate(order[:4])}
 
+    def _tandas(self) -> list[tuple[int, float]]:
+        """Por cada medio pulso: (número de tanda, cuándo empezó). Una tanda es el mismo sonido sin cortes."""
+        out = []
+        for i, (inicio, etiqueta) in enumerate(zip(self.slots, self.labels)):
+            igual = i and etiqueta == self.labels[i - 1]
+            out.append(out[-1] if igual else (out[-1][0] + 1 if out else 0, float(inicio)))
+        return out
+
     def _drum_hits(self) -> dict:
         """En dubstep (medio tiempo) el bombo va en el 1 del compás y el redoblante en el 3.
 
@@ -141,7 +178,7 @@ class ScoreRenderer(Renderer):
 
         if self.halftime:
             for i, t in enumerate(self.beats):
-                pos = (i - self.song["downbeat"]) % 4
+                pos = (i - self.downbeat) % 4
                 if pos in (0, 2) and t < self.song["duration"] and section(t) in ("drop", "coro") and heard(t):
                     out["kicks" if pos == 0 else "snares"].append([t, 1.0])
         for kind in ("kicks", "snares"):
@@ -182,6 +219,43 @@ class ScoreRenderer(Renderer):
         return out
 
     # ---------- dibujo ----------
+    def _forma(self, figura: str, zona, env: float, vuelta: float, n: int, avance: float) -> np.ndarray:
+        """Qué LEDs prende una figura (0..1). env: fuerza actual; n: número de golpe; avance: 0..1 desde el golpe."""
+        L = self.L
+        if figura == "todo":
+            return zona * 1.0
+        if figura == "base":
+            return zona * ((L.v == 0) | (((L.u == 0) | (L.u == 1)) & (L.v < 0.28)))
+        if figura == "barras":
+            return zona * ((L.u == 0) | (L.u == 1)) * (L.v <= 0.3 + 0.7 * env)
+        if figura == "cierre":
+            reach = 0.2 + 0.3 * env
+            return zona * (L.v == 1) * ((L.u <= reach) | (L.u >= 1 - reach))
+        if figura == "puntos":  # tres puntos arriba, saltando de izquierda a derecha
+            return zona * (L.v == 1) * (np.abs(L.u - (0.2, 0.5, 0.8)[n % 3]) < 0.13)
+        if figura == "giro":
+            dist = np.minimum((vuelta - L.ang) % 1, (vuelta + 0.5 - L.ang) % 1)
+            return zona * np.exp(-dist / 0.11)
+        x = avance * 1.2 - 0.1  # barrido, alternando el sentido
+        donde = L.x if zona.all() else L.u  # en una sola pantalla, la cruza entera
+        return zona * np.exp(-((donde - (x if n % 2 == 0 else 1 - x)) / 0.09) ** 2)
+
+    def _parte(self, C, t: float, i: int, fuerza: float, env: float, n: int, avance: float):
+        p = self.partes[i]
+        if not p["encendida"]:
+            return C
+        if i in self.custom:
+            colors, effect = self.custom[i]
+            return self._figure(C, t, colors, effect, min(1.0, fuerza) * p["intensidad"], env)
+        color = p["color"] * 0.5 + WHITE * 0.5 if i == 7 and self.tinte is None else p["color"]
+        if p["figura"] == "barrido" and i < 3:  # un golpe se apaga antes de que el barrido llegue al otro lado
+            fuerza = 1.0 if n >= 0 and avance < 1 else 0.0
+        forma = self._forma(p["figura"], p["zona"], env, (t / (self.period * 2)) % 1, n, avance)
+        fuerza *= p["intensidad"]
+        if p["figura"] == "todo" and not self.strobes:
+            fuerza = min(1.0, fuerza) * 0.6
+        return _over(C, forma * fuerza, color)
+
     def _figure(self, C, t: float, colors: np.ndarray, effect: str, level: float, env: float):
         """Aplica un dibujo del usuario con su efecto."""
         L = self.L
@@ -194,7 +268,7 @@ class ScoreRenderer(Renderer):
                 out[start:start + count] = np.roll(colors[start:start + count], shift, axis=0)
                 start += count
             colors, mask = out, out.max(axis=1) > 0
-        elif effect == "parpadea" and (ph * 2) % 1 > 0.5:
+        elif effect == "parpadea" and self.strobes and (ph * 2) % 1 > 0.5:
             return C
         elif effect == "crece":
             mask = mask & (L.v <= 0.15 + 0.85 * env)
@@ -208,62 +282,42 @@ class ScoreRenderer(Renderer):
         sec = self.song["sections"][self.section_at(t)]
         kind = sec["type"]
         p = float(np.clip((t - sec["start"]) / max(0.1, sec["end"] - sec["start"]), 0, 1))
-        sides = (L.u == 0) | (L.u == 1)
-        top, bottom = L.v == 1, L.v == 0
         part, env = self.voice(t)
         _, ph = self._beat(t)
 
+        if part >= 0 and not self.partes[part]["encendida"]:
+            part = -1
         # fondo: solo en las partes sin voces A-D, muy tenue, para que las figuras resalten
         if part < 0:
             breath = 0.10 + 0.22 * self._curve("loud", t)
             wave = 0.6 + 0.4 * np.sin(2 * np.pi * (L.ang - t * 0.06))
-            C = np.array((0.05, 0.10, 0.55)) * (wave * breath)[:, None]
+            C = self.fondo * (wave * breath)[:, None]
 
         if kind == "subida":  # la subida es una sola figura: las dos pantallas se llenan
             fill = np.clip((p - L.s) / 0.08 + 0.5, 0, 1)
             gate = float(np.exp(-((ph * (1 if p < 0.5 else 2)) % 1) * 3.0))
-            C = _over(C, fill * (0.25 + 0.65 * gate), np.array((0.35, 0.35, 0.35)) + WHITE * 0.4 * p)
+            C = _over(C, fill * (0.25 + 0.65 * gate), (np.array((0.35, 0.35, 0.35)) + WHITE * 0.4 * p) if self.tinte is None
+                      else self.tinte * (1 - 0.8 * p) + WHITE * 0.8 * p)
 
-        color = lambda k: np.array(PARTS[k][2])
-        if part in self.custom:
-            C = self._figure(C, t, *self.custom[part], 0.7 + 0.3 * env, env)
-        elif part == 3:  # A: dos barras que suben por los costados de la TV
-            C = _over(C, self.tv * sides * (L.v <= 0.3 + 0.7 * env) * (0.7 + 0.3 * env), color(3))
-        elif part == 4:  # B: lo mismo en el monitor
-            C = _over(C, self.mon * sides * (L.v <= 0.3 + 0.7 * env) * (0.7 + 0.3 * env), color(4))
-        elif part == 5:  # C: arriba de la TV, desde las esquinas hacia el centro
-            reach = 0.2 + 0.3 * env
-            C = _over(C, self.tv * top * ((L.u <= reach) | (L.u >= 1 - reach)) * (0.7 + 0.3 * env), color(5))
-        elif part == 6:  # D: dos puntos que giran en el monitor
-            head = (t / (self.period * 2)) % 1
-            dist = np.minimum((head - L.ang) % 1, (head + 0.5 - L.ang) % 1)
-            C = _over(C, self.mon * np.exp(-dist / 0.11) * (0.7 + 0.3 * env), color(6))
-
-        kick = self.hit("kicks", t, 0.14)[0]
-        if 0 in self.custom:
-            C = self._figure(C, t, *self.custom[0], min(1.0, kick * 1.4), kick)
-        else:
-            C = _over(C, self.tv * (bottom | (sides & (L.v < 0.28))) * kick * 1.4, color(0))
-        snare = self.hit("snares", t, 0.11)[0]
-        if 1 in self.custom:
-            C = self._figure(C, t, *self.custom[1], snare, snare)
-        else:
-            C = _over(C, self.mon * snare * (1.0 if self.strobes else 0.6), color(1))
-        hat, _, n = self.hit("hats", t, 0.08)
-        if 2 in self.custom:
-            C = self._figure(C, t, *self.custom[2], min(1.0, hat * 1.3), hat)
-        elif n >= 0:  # tres puntos arriba del monitor, saltando de izquierda a derecha
-            spot = (0.2, 0.5, 0.8)[n % 3]
-            C = _over(C, self.mon * top * (np.abs(L.u - spot) < 0.13) * hat * 1.3, color(2))
-
-        _, since_high, m = self.hit("highs", t, 1.0)
-        if m >= 0 and since_high < self.period:
+        if part >= 0:
+            slot = bisect_right(self.slots, t) - 1
+            tanda, desde = self.tandas[slot]
+            pasos = (t - desde) / self.period * 2  # saltos y barridos duran medio pulso, lo mismo que el sonido más corto
+            C = self._parte(C, t, part, 0.7 + 0.3 * env, env, tanda + int(pasos), pasos % 1)
+        kick, since, n = self.hit("kicks", t, 0.14)
+        C = self._parte(C, t, 0, kick * 1.4, kick, n, since / self.period)
+        snare, since, n = self.hit("snares", t, 0.11)
+        C = self._parte(C, t, 1, snare, snare, n, since / self.period)
+        hat, since, n = self.hit("hats", t, 0.08)
+        C = self._parte(C, t, 2, hat * 1.3, hat, n, since / self.period)
+        _, since, n = self.hit("highs", t, 1.0)
+        if n >= 0 and since < self.period:
+            avance = since / self.period
             if 7 in self.custom:
-                C = self._figure(C, t, *self.custom[7], 1 - since_high / self.period, since_high / self.period)
-            else:  # barrido entre pantallas, alternando el sentido
-                x = since_high / self.period * 1.2 - 0.1
-                x = x if m % 2 == 0 else 1 - x
-                C = _over(C, np.exp(-((L.x - x) / 0.09) ** 2), color(7) * 0.5 + WHITE * 0.5)
+                C = self._parte(C, t, 7, 1 - avance, avance, n, avance)
+            else:  # el barrido va a pleno hasta salir; las demás figuras se apagan de a poco
+                fuerza = 1.0 if self.partes[7]["figura"] == "barrido" else 1 - avance
+                C = self._parte(C, t, 7, fuerza, 1 - avance, n, avance)
 
         for start, end, colors, effect in self.moments:  # un momento dibujado reemplaza todo
             if start <= t < end:

@@ -102,12 +102,31 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
     async def test_secciones(self):
         await self.abrir()
         r = f"/api/songs/{self.id}"
-        c = await self.pedir("POST", r, json={"sections": [{"start": 0, "type": "intro"}, {"start": 9, "type": "drop"}]})
+        c = await self.pedir("POST", r, json={"edicion": {"secciones": [{"start": 0, "type": "intro"}, {"start": 9, "type": "drop"}]}})
         self.assertEqual([s["type"] for s in c["sections"]], ["intro", "drop"])
-        c = await self.pedir("POST", r, json={"reset": True})
+        c = await self.pedir("POST", r, json={"edicion": {"secciones": None}})
         self.assertNotEqual([s["type"] for s in c["sections"]], ["intro", "drop"])
         await self.pedir("POST", r, json=[1], espera=400)
-        await self.pedir("POST", r, json={"sections": [{"type": "drop"}]}, espera=400)
+        await self.pedir("POST", r, json={"edicion": {"secciones": [{"type": "drop"}]}}, espera=400)
+
+    async def test_editar(self):
+        await self.abrir()
+        r = f"/api/songs/{self.id}"
+        c = await self.pedir("POST", r, json={"edicion": {"paleta": {"principal": "#8a2be2", "tipo": "acento"},
+                                                          "partes": {"1": {"color": "#ff0000"}}}})
+        self.assertEqual(c["pistas"][3]["color"], "#9c31ff")  # el violeta elegido, a brillo pleno
+        self.assertEqual((c["pistas"][1]["color"], c["pistas"][1]["figura"]), ("#ff0000", "todo"))
+        self.assertEqual((await self.pedir("GET", r))["edicion"], c["edicion"])
+        await self.pedir("POST", r, json={"edicion": {"compas": 9}}, espera=400)
+        self.assertEqual((await self.pedir("GET", r))["edicion"], c["edicion"])
+        p = await self.pedir("GET", "/api/paletas?color=%238a2be2")
+        self.assertEqual(len(p["paletas"]), 3)
+        await self.pedir("GET", "/api/paletas?color=x", espera=400)
+
+    async def test_tema_nuevo_arranca_con_paleta(self):
+        await self.abrir()
+        e = await self.subir(self.tema, forzar="1")
+        self.assertEqual((await self.pedir("GET", f"/api/songs/{e['id']}"))["edicion"]["paleta"]["tipo"], "acento")
 
     async def test_audio_por_rangos(self):
         await self.abrir()

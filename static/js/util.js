@@ -6,7 +6,7 @@ export function h(tag, props = {}, ...hijos) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v === undefined || v === null || v === false) continue;
-    if (k in e && typeof v !== 'string' || k === 'value') e[k] = v;
+    if (k in e && typeof v !== 'string' || k === 'value' && tag !== 'option') e[k] = v;
     else e.setAttribute(k, v === true ? '' : v);
   }
   e.append(...hijos.flat().filter(x => x !== null && x !== undefined && x !== false));
@@ -16,6 +16,12 @@ export function h(tag, props = {}, ...hijos) {
 export function hora(s, decimas = false) {
   const d = Math.max(0, Math.floor(s * 10 + 1e-6)), m = Math.floor(d / 600), seg = Math.floor(d / 10) % 60;
   return `${m}:${String(seg).padStart(2, '0')}` + (decimas ? `.${d % 10}` : '');
+}
+
+/** "1:10.5" o "70.5" -> 70.5; null si no se entiende. */
+export function segundos(texto) {
+  const p = texto.trim().replace(',', '.').split(':').map(x => x.trim() === '' ? NaN : Number(x));
+  return p.length <= 3 && p.every(n => n >= 0) ? p.reduce((a, n) => a * 60 + n, 0) : null;
 }
 
 export function fecha(ts) {
