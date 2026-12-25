@@ -8,7 +8,8 @@ export const NOMBRES = { intro: 'Intro', estrofa: 'Estrofa', coro: 'Coro', subid
 export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-d])$/, m => m.toUpperCase());
 
 export class Linea {
-  /** a: {saltar(t), elegir(que), secciones() -> [{start,end,type}], notas(), moverBorde(i, t), moverNota(id, desde, hasta), crearNota(desde, hasta), elegido()} */
+  /** a: {saltar(t), elegir(que), secciones() -> [{start,end,type}], notas(), moverBorde(i, t), moverNota(id, desde, hasta), crearNota(desde, hasta), elegido(),
+   *  corrigiendo() -> parte o null, corregirGolpe(viejo, t), corregirTramo(desde, hasta, suena)} */
   constructor(a) {
     this.a = a;
     this.canvas = h('canvas'); this.aguja = h('div', { class: 'aguja' }); this.hora = h('div', { class: 'hora', hidden: true });
@@ -48,14 +49,21 @@ export class Linea {
     this.desde = Math.max(0, Math.min(this.c.duration - this.visible, this.desde + dt));
     this.dibujar(); this.mover(this.t ?? 0);
   }
-  /** Al medio pulso más cercano, salvo con Alt. */
-  pegar(t, e, medios = true) {
+  /** A la división del pulso más cercana (1: pulso, 2: medio, 4: cuarto), salvo con Alt. */
+  pegar(t, e, partes = 2) {
     if (e.altKey) return Math.round(t * 1000) / 1000;
     const b = this.c.beats;
     let mejor = t, dist = Infinity;
-    for (let i = 0; i < b.length; i++) for (const x of medios && i + 1 < b.length ? [b[i], (b[i] + b[i + 1]) / 2] : [b[i]])
+    for (let i = 0; i < b.length; i++) for (let k = 0; k < (i + 1 < b.length ? partes : 1); k++) {
+      const x = k ? b[i] + (b[i + 1] - b[i]) * k / partes : b[i];
       if (Math.abs(x - t) < dist) { dist = Math.abs(x - t); mejor = x; }
+    }
     return Math.round((dist < 1 ? mejor : t) * 1000) / 1000;
+  }
+  /** El medio pulso [desde, hasta] donde cae t. */
+  medioPulso(t) {
+    const s = this.c.slots, i = Math.max(0, s.findLastIndex(x => x <= t));
+    return [s[i], s[i + 1] ?? this.c.duration];
   }
   // ---------- gestos ----------
   /** Qué hay debajo del puntero. */
@@ -76,6 +84,12 @@ export class Linea {
       if (punta && (!n || n === punta)) return { que: 'punta', n: punta, fin: cerca(punta, punta.hasta) };
       return n ? { que: 'nota', n } : { que: 'notas' };
     }
+    const parte = this.a.corrigiendo(), pista = this.c.pistas[parte];
+    if (pista && Math.floor((py - this.arriba) / this.fila) === parte) {
+      if (pista.tramos) return { que: 'tramo', suena: !pista.tramos.some(([a, b]) => a <= t && t < b), rango: this.medioPulso(t) };
+      const viejo = pista.golpes.reduce((m, g) => Math.abs(this.x(g[0]) - px) < Math.abs((m ? this.x(m[0]) : px + 7) - px) ? g : m, null);
+      return { que: 'golpe', viejo };
+    }
     return { que: 'tiempo' };
   }
   apretar(e) {
@@ -87,18 +101,25 @@ export class Linea {
     if (d.que === 'seccion') { this.a.elegir({ tipo: 'seccion', t }); this.a.saltar(t); }
     else if (d.que === 'nota') { this.a.elegir({ tipo: 'nota', id: d.n.id }); this.a.saltar(d.n.desde); }
     else if (d.que === 'tiempo') { this.gesto = { que: 'tiempo' }; this.a.saltar(t); }
+    else if (d.que === 'tramo') { this.gesto = { ...d, inicio: d.rango }; this.dibujar(); }
+    else if (d.que === 'golpe') { this.gesto = { ...d, x0: e.clientX, t: d.viejo ? d.viejo[0] : this.pegar(t, e, 4) }; this.dibujar(); }
     else this.gesto = { ...d, x0: e.clientX, desde: this.pegar(t, e), hasta: null, t0: t };
   }
   mover_puntero(e) {
     const g = this.gesto, t = this.tiempo(e);
     if (!g) {
       const d = this.debajo(e).que;
-      this.nodo.style.cursor = { borde: 'ew-resize', punta: 'ew-resize', notas: 'crosshair', nada: 'default' }[d] || 'pointer';
+      this.nodo.style.cursor = { borde: 'ew-resize', punta: 'ew-resize', notas: 'crosshair', golpe: 'cell', tramo: 'cell', nada: 'default' }[d] || 'pointer';
       this.hora.hidden = d === 'nada' || d === 'nombre';
     } else if (g.que === 'tiempo') this.a.saltar(t);
+    else if (g.que === 'tramo') {
+      const [a, b] = this.medioPulso(t);
+      g.rango = [Math.min(g.inicio[0], a), Math.max(g.inicio[1], b)]; this.dibujar();
+    }
     else if (Math.abs(e.clientX - g.x0) > 3 || g.movido) {
       g.movido = true;
-      if (g.que === 'borde') this.a.moverBorde(g.i, this.pegar(t, e, false));
+      if (g.que === 'golpe') { g.t = this.pegar(t, e, 4); this.dibujar(); }
+      else if (g.que === 'borde') this.a.moverBorde(g.i, this.pegar(t, e, 1));
       else if (g.que === 'punta') {
         const v = this.pegar(t, e);
         if (g.fin ? v > g.n.desde + 0.05 : v < g.n.hasta - 0.05) this.a.moverNota(g.n.id, g.fin ? { hasta: v } : { desde: v });
@@ -110,7 +131,9 @@ export class Linea {
   soltar() {
     const g = this.gesto;
     this.gesto = null;
-    if (g?.que === 'notas') {
+    if (g?.que === 'tramo') this.a.corregirTramo(...g.rango, g.suena);
+    else if (g?.que === 'golpe') this.a.corregirGolpe(g.viejo, g.viejo && !g.movido ? null : g.t); // sin arrastrar, un golpe que ya estaba se saca
+    else if (g?.que === 'notas') {
       const [a, b] = [g.desde, g.hasta ?? g.desde].sort((x, y) => x - y);
       if (b - a > 0.05) this.a.crearNota(a, b); else if (!g.movido) this.a.saltar(g.t0);
       this.dibujar();
@@ -165,7 +188,16 @@ export class Linea {
       const apagada = p.encendida ? 1 : .25;
       g.fillStyle = p.color; g.globalAlpha = apagada;
       for (const [a, b] of p.tramos || []) if (b >= this.desde && a <= hastaT) g.fillRect(this.x(a), y + 3, Math.max(1.5, this.x(b) - this.x(a) - .5), alto);
-      for (const [t, f] of p.golpes || []) if (t >= this.desde && t <= hastaT) { g.globalAlpha = apagada * (.45 + .55 * f); g.fillRect(this.x(t), y + 3, Math.max(2, Math.min(5, this.ancho / this.visible * .05)), alto); }
+      const g0 = this.gesto, aca = this.a.corrigiendo() === i;
+      for (const x of p.golpes || []) {
+        const [t, f] = x;
+        if (t < this.desde || t > hastaT || aca && g0?.que === 'golpe' && g0.viejo === x) continue;
+        g.globalAlpha = apagada * (.45 + .55 * f); g.fillRect(this.x(t), y + 3, Math.max(2, Math.min(5, this.ancho / this.visible * .05)), alto);
+      }
+      if (!aca) return;
+      g.globalAlpha = 1; g.strokeStyle = '#ffcf8a'; g.lineWidth = 1.5; g.strokeRect(MARGEN + 1, y + .5, this.ancho - 2, this.fila - 2);
+      if (g0?.que === 'golpe') { g.fillStyle = '#fff'; g.fillRect(this.x(g0.t) - 1, y + 2, 5, alto + 2); }
+      if (g0?.que === 'tramo') { g.fillStyle = g0.suena ? '#ffffffb0' : '#24262bd0'; g.fillRect(this.x(g0.rango[0]), y + 2, this.x(g0.rango[1]) - this.x(g0.rango[0]), alto + 2); }
     });
     g.globalAlpha = 1;
     if (this.visible < 40) { // de cerca se ven los pulsos; el 1 de cada compás, más marcado

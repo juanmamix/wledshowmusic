@@ -1,5 +1,6 @@
 // Vista de un proyecto: escenario, panel de edición, transporte y línea de tiempo.
 import { api, canal } from './conexion.js';
+import { corregirGolpe, corregirTramo, verGolpe, verTramo } from './correcciones.js';
 import { Edicion } from './edicion.js';
 import { Escenario } from './lienzo.js';
 import { Linea, NOMBRES } from './linea.js';
@@ -14,7 +15,7 @@ export async function proyecto(id, estado) {
   const ed = new Edicion(id, c.edicion);
   const lienzo = h('canvas', { role: 'img', 'aria-label': 'Vista previa de las luces en las pantallas' });
   const escenario = new Escenario(lienzo);
-  let repetir = null, vivo = true, elegido = { tipo: 'cancion' };
+  let repetir = null, vivo = true, corrige = null, elegido = { tipo: 'cancion' };
 
   /** Las de la edición, o las automáticas que mandó el servidor, con su final. */
   const secciones = () => {
@@ -23,7 +24,7 @@ export async function proyecto(id, estado) {
   };
   const tramo = t => { const s = secciones(), x = s.findLast(y => y.start <= t) || s[0]; return { start: x.start, end: x.end, nombre: NOMBRES[x.type].toLowerCase() }; };
   const saltar = t => { if (repetir && (t < repetir.start || t >= repetir.end)) { repetir = repetir.nota ? null : tramo(t); pintar(); } r.ir(t); };
-  const elegir = que => { elegido = que; panel.mostrar(); linea.dibujar(); };
+  const elegir = que => { elegido = que; corrige = null; panel.mostrar(); linea.dibujar(); };
   const linea = new Linea({
     saltar, elegir, secciones, elegido: () => elegido, notas: () => ed.e.notas,
     moverBorde(i, t) {
@@ -31,6 +32,19 @@ export async function proyecto(id, estado) {
       t = Math.max(s[i - 1].start + 0.2, Math.min(s[i].end - 0.2, t));
       if (elegido.tipo === 'seccion' && elegido.t >= s[i].start && elegido.t < s[i].end) elegido.t = Math.max(t, elegido.t);
       ed.cambiar(e => { e.secciones = s.map(({ start, type }, k) => ({ start: k === i ? t : start, type })); }, 'borde' + i);
+    },
+    corrigiendo: () => corrige,
+    corregirGolpe(viejo, t) {
+      const parte = corrige, golpes = c.pistas[parte].golpes;
+      verGolpe(c.pistas[parte], viejo, t);
+      ed.cambiar(e => corregirGolpe(e, parte, golpes, viejo, t));
+      linea.dibujar();
+    },
+    corregirTramo(desde, hasta, suena) {
+      const parte = suena ? corrige : null;
+      verTramo(c.pistas, desde, hasta, parte);
+      ed.cambiar(e => corregirTramo(e, desde, hasta, parte));
+      linea.dibujar();
     },
     moverNota: (nota, cambio) => ed.cambiar(e => { Object.assign(e.notas.find(n => n.id === nota), cambio); }, 'punta' + nota),
     crearNota(desde, hasta) {
@@ -41,6 +55,12 @@ export async function proyecto(id, estado) {
     },
   });
   const panel = new Panel({ ed, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
+    corrigiendo: () => corrige !== null,
+    corregir(parte) {
+      corrige = parte;
+      if (parte !== null && linea.visible > 20) linea.acercar(12 / linea.visible, r.t); // de lejos no se le acierta a un golpe
+      linea.dibujar(); panel.refrescar();
+    },
     repetir(t) { repetir = { ...t, nota: true }; r.ir(t.start); r.tocar(); pintar(); } });
 
   // ---------- transporte ----------
@@ -94,6 +114,7 @@ export async function proyecto(id, estado) {
       const der = e.key === 'ArrowRight', t = r.t;
       saltar((der ? c.beats.find(b => b > t + 0.03) : c.beats.findLast(b => b < t - 0.03)) ?? (der ? c.duration : 0));
     } else if (e.key === 'Delete' && elegido.tipo === 'nota') ed.cambiar(x => { x.notas = x.notas.filter(n => n.id !== elegido.id); });
+    else if (e.key === 'Escape' && corrige !== null) panel.x.corregir(null);
     else if (e.key === 'Escape' && elegido.tipo !== 'cancion') elegir({ tipo: 'cancion' });
     else return;
     e.preventDefault();

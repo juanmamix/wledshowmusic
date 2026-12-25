@@ -39,7 +39,7 @@ input[type=range], input[type=checkbox], input[type=radio] { accent-color: var(-
 .tira-estado.no { color: var(--mal); }
 .tira-estado.no::before { background: var(--mal); border-color: var(--mal); }
 #caido, #aviso { padding: 9px 24px; background: #4a2620; }
-#aviso { background: var(--mesa-alta); }
+#aviso { position: fixed; top: 62px; left: 24px; z-index: 5; margin: 0; border-radius: 4px; background: var(--mesa-alta); box-shadow: 0 2px 12px #000a; pointer-events: none; }
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* ---------- inicio ---------- */

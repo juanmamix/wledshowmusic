@@ -1,6 +1,6 @@
 # Interfaz web del show de luces: diseño
 
-Estado: aprobado por Juan el 25 de diciembre de 2026. Etapa 1 construida. Leer antes `DISENO.md` y `TRASPASO.md`.
+Estado: aprobado por Juan el 25 de diciembre de 2026. Etapas 1 a 3 construidas. Leer antes `DISENO.md` y `TRASPASO.md`.
 
 ## Para qué
 
@@ -230,3 +230,9 @@ análisis automático.
 - Se marcan arrastrando en la fila "Notas". Cada una tiene texto, a qué sonido se refiere y un dibujo opcional sobre los LEDs.
 - El dibujo se puede mostrar en el show (es el "momento" de la etapa 3, que se adelanta).
 - `python -m showled.notas` las lista junto con lo que detectó el análisis en ese tramo, para que Claude las lea.
+
+## Ajustes al construir la etapa 3
+
+- Golpes y sonidos se editan solo con "Corregir" activo en el panel de ese sonido: así, un clic para saltar nunca cambia nada.
+- Un clic sobre un golpe lo saca; no hace falta seleccionarlo y apretar Supr.
+- No hay "silencio" aparte del fondo: en las tiras se ven igual.

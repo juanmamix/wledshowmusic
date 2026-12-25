@@ -58,7 +58,7 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 **Sin probar:** descarga de YouTube (la nube no llega a youtube.com), Demucs, mDNS, consulta a WLED,
 tiras reales, música real y Windows.
 
-**Falta:** la etapa 3 de la interfaz (golpes sueltos, reasignar sonidos, dibujo propio por sonido) y las luces de la PC.
+**Falta:** mejorar figuras y análisis con las notas de Juan, y las luces de la PC.
 
 **De la sesión de la PC** (copiado en `spike-recuperado/`): otra prueba con su propia página, que corre
 con audio sintético. Sus IPs y lados por tira ya son los valores por defecto de `showled`.

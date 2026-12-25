@@ -20,7 +20,7 @@ from .layout import default_sides
 from .motor import CALIBRAR, Motor, Sesion
 from .proyectos import Proyectos
 from .render import TYPES
-from .score import DONDE, FIGURAS, PARTS
+from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
 ROOT = Path(__file__).resolve().parent.parent
 CADA_CUANTO_CONSULTAR = 10.0
@@ -31,14 +31,14 @@ def pistas(dibujo) -> list[dict]:
     zona = lambda p: next(k for k, z in dibujo.zonas.items() if z is p["zona"])
     out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"], "figura": p["figura"],
             "donde": zona(p), "intensidad": p["intensidad"]} for i, p in enumerate(dibujo.partes)]
-    for i, clase in {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}.items():
+    for i, clase in GOLPES.items():
+        out[i]["perdidas"] = dibujo.perdidas.get(clase, 0)
         out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
-    for i in (3, 4, 5, 6):
+    for i in VOCES:
         out[i]["tramos"] = []
     slots = dibujo.slots
-    for j, (inicio, etiqueta) in enumerate(zip(slots, dibujo.labels)):
-        parte = dibujo.part_of.get(int(etiqueta))
-        if parte is None:
+    for j, (inicio, parte) in enumerate(zip(slots, dibujo.suena)):
+        if parte < 0:
             continue
         fin = slots[j + 1] if j + 1 < len(slots) else dibujo.song["duration"]
         tramos = out[parte]["tramos"]
@@ -145,7 +145,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
     async def state():
         return {"config": motor.config, "layout": layout_info(), "tiras": estado_tiras,
                 "songs": await asyncio.to_thread(biblioteca.listar),
-                "tipos": TYPES, "figuras": FIGURAS, "donde": DONDE, "demucs": stems.available()}
+                "tipos": TYPES, "figuras": {**FIGURAS, DIBUJO: "Dibujo propio"}, "donde": DONDE, "demucs": stems.available()}
 
     async def index(_):
         return web.FileResponse(ROOT / "static" / "index.html")
@@ -279,7 +279,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         song = motor.preparar(id)
         datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "edicion")}
         dibujo = motor.dibujo(id)
-        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(dibujo)}
+        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(dibujo),
+                "slots": [round(float(t), 3) for t in dibujo.slots]}
 
     async def get_song(request):
         return web.json_response(await asyncio.to_thread(abrir, request.match_info["id"]))
@@ -289,6 +290,9 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         id, body = request.match_info["id"], await cuerpo(request)
         await asyncio.to_thread(biblioteca.guardar_edicion, id, body["edicion"])
         return web.json_response(await asyncio.to_thread(abrir, id))
+
+    async def get_reparto(request):
+        return web.json_response({"reparto": await asyncio.to_thread(biblioteca.repartir, request.match_info["id"])})
 
     async def get_paletas(request):
         return web.json_response({"paletas": paleta.sugerir(request.query.get("color", ""))})
@@ -356,7 +360,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.post("/api/youtube", post_youtube), web.get("/api/jobs/{job}", get_job),
         web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
         web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta}", post_accion),
-        web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
+        web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")
 

@@ -23,10 +23,9 @@ def _hora(t: float) -> str:
 def _detectado(r: ScoreRenderer, a: float, b: float) -> str:
     golpes = [f"{NOMBRES[k]} {n}" for k, v in r.hits.items() if (n := sum(a <= h[0] < b for h in v))]
     cuenta: dict[str, int] = {}
-    for inicio, etiqueta in zip(r.slots, r.labels):
+    for inicio, parte in zip(r.slots, r.suena):
         if a - 0.05 <= inicio < b:
-            parte = r.part_of.get(int(etiqueta))
-            nombre = PARTS[parte][0] if parte is not None else "fondo" if etiqueta >= 0 else "silencio"
+            nombre = PARTS[parte][0] if parte >= 0 else "fondo"
             cuenta[nombre] = cuenta.get(nombre, 0) + 1
     sonidos = [f"{k} {n}" for k, n in sorted(cuenta.items(), key=lambda x: -x[1])]
     return f"sección {r.song['sections'][r.section_at(a)]['type']}; golpes: {', '.join(golpes) or 'ninguno'}; " \

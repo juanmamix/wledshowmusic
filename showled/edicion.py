@@ -9,9 +9,10 @@ import re
 
 from . import paleta
 from .render import TYPES
-from .score import DONDE, FIGURAS, PARTS
+from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
-VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "partes": {}, "notas": []}
+VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "partes": {}, "notas": [],
+         "golpes": {}, "sonidos": [], "reparto_manual": None}
 CAMPOS = tuple(VACIA)
 EFECTOS = ("fijo", "crece", "gira", "parpadea")
 RANGOS = re.compile(r"^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$")
@@ -56,9 +57,11 @@ def _parte(e: dict) -> dict:
         out["color"] = e["color"].lower()
     if e.get("intensidad") is not None:
         out["intensidad"] = _numero(e["intensidad"], 0, 1.5)
-    for clave, opciones in (("figura", FIGURAS), ("donde", DONDE)):
+    for clave, opciones in (("figura", {*FIGURAS, DIBUJO}), ("donde", DONDE)):
         if _opcion(e.get(clave), opciones, clave.capitalize()):
             out[clave] = e[clave]
+    if dibujo := _dibujo(e.get("dibujo")):
+        out["dibujo"] = dibujo
     return out
 
 
@@ -86,6 +89,33 @@ def _nota(n: dict, duracion: float) -> dict:
             "dibujo": _dibujo(n.get("dibujo")), "mostrar": bool(n.get("mostrar"))}
 
 
+def _golpes(g: dict, duracion: float) -> dict:
+    if not set(g) <= set(GOLPES.values()):
+        raise ValueError("Golpe desconocido")
+    out = {}
+    for clase, c in g.items():
+        agregados = [[_numero(t, 0, duracion), _numero(f, 0, 1)] for t, f in (c.get("agregados") or [])[:5000]]
+        borrados = [_numero(t, 0, duracion) for t in (c.get("borrados") or [])[:5000]]
+        if agregados or borrados:
+            out[clase] = {"agregados": agregados, "borrados": borrados}
+    return out
+
+
+def _sonido(s: dict, duracion: float) -> dict:
+    desde, hasta = _numero(s["desde"], 0, duracion), _numero(s["hasta"], 0, duracion)
+    if hasta <= desde:
+        raise ValueError("El tramo termina antes de empezar")
+    return {"desde": desde, "hasta": hasta, "parte": _opcion(s["parte"], VOCES, "Sonido")}
+
+
+def _reparto(r: dict | None) -> dict | None:
+    if not r:
+        return None
+    if not all(k.isdigit() for k in r) or not set(r.values()) <= set(VOCES) or len(set(r.values())) < len(r):
+        raise ValueError("Reparto inválido")
+    return dict(r)
+
+
 def limpiar(e: dict, duracion: float) -> dict:
     try:
         secciones, p, partes = e.get("secciones"), e.get("paleta"), e.get("partes") or {}
@@ -99,8 +129,12 @@ def limpiar(e: dict, duracion: float) -> dict:
             raise ValueError("Compás inválido")
         if e.get("partes") == [] or not set(partes) <= {str(i) for i in range(len(PARTS))}:
             raise ValueError("Sonido desconocido")
+        golpes = e.get("golpes")
         limpias = {k: x for k, v in partes.items() if (x := _parte(v))}
         return {"secciones": secciones, "compas": int(compas), "medio_tiempo": medio, "paleta": p or None,
-                "partes": limpias, "notas": [_nota(n, duracion) for n in (e.get("notas") or [])[:200]]}
+                "partes": limpias, "notas": [_nota(n, duracion) for n in (e.get("notas") or [])[:200]],
+                "golpes": _golpes({} if golpes is None else golpes, duracion),
+                "sonidos": [_sonido(s, duracion) for s in (e.get("sonidos") or [])[:5000]],
+                "reparto_manual": _reparto(e.get("reparto_manual"))}
     except (AttributeError, KeyError, TypeError) as error:
         raise ValueError("La edición tiene un dato que no se entiende") from error

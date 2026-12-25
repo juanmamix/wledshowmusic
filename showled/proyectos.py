@@ -183,6 +183,7 @@ class Proyectos:
         parte = ScoreRenderer(cancion, Layout(DEFAULT_CONFIG["devices"])).part_of
         datos["reparto"] = {str(k): int(v) for k, v in parte.items()}
         datos["reparto_de"] = [analisis["version"], analisis["stems"]]
+        datos["reparto_manual"] = None  # hablaba de las etiquetas del análisis anterior
 
     @staticmethod
     def _secciones(datos: dict, analisis: dict) -> list[dict]:
@@ -219,9 +220,9 @@ class Proyectos:
             edicion["secciones"] = [{"start": s["start"], "type": s["type"]} for s in edicion["secciones"]]
         figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
-        return {**analisis, "id": id, "title": datos["nombre"], "reparto": datos["reparto"], "edicion": edicion,
+        return {**analisis, "id": id, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
-                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes")}}
+                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos")}}
 
     def _cambiar(self, id: str, **cambios) -> None:
         with self.candado:
@@ -233,6 +234,14 @@ class Proyectos:
         """La edición completa. Si algo no es válido, no cambia nada."""
         with self.candado:
             self._cambiar(id, **limpiar(edicion, self._uno(id)[1]["duracion"]))
+
+    def repartir(self, id: str) -> dict:
+        """Qué sonidos serían A, B, C y D con las secciones de ahora. Solo lo propone."""
+        with self.candado:
+            d, datos = self._uno(id)
+            propuesta = dict(datos)
+            self._repartir(propuesta, self._analisis(d, datos))
+        return propuesta["reparto"]
 
     def renombrar(self, id: str, nombre: str) -> None:
         nombre = nombre.strip()[:200]

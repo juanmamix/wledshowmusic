@@ -6,7 +6,7 @@
 """
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 import numpy as np
 from scipy.signal import find_peaks
@@ -30,6 +30,9 @@ FIGURAS = {
     "base": "Desde abajo", "todo": "Pantalla entera", "puntos": "Puntos que saltan", "barras": "Barras que suben",
     "cierre": "Esquinas al centro", "giro": "Dos puntos que giran", "barrido": "Barrido",
 }
+DIBUJO = "dibujo"  # la figura dibujada a mano; si todavía no hay dibujo, queda la de fábrica
+GOLPES = {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}
+VOCES = (3, 4, 5, 6)
 DONDE = {"tv": "TV", "monitor": "Monitor", "las dos": "Las dos"}
 # (figura, dónde) de cada parte si no se edita, en el orden de PARTS
 DE_FABRICA = [("base", "tv"), ("todo", "monitor"), ("puntos", "monitor"), ("barras", "tv"), ("barras", "monitor"),
@@ -68,21 +71,27 @@ def find_voices(harmonic: np.ndarray, high_flux: np.ndarray, sr: int, hop: int,
             "highs": [[round(float(p * hop / sr), 3), round(float(min(1, flux[p])), 3)] for p in peaks]}
 
 
+def _leds(tiras: list[dict], layout) -> np.ndarray:
+    """Color de cada LED de un dibujo; lo que no entra en la tira se ignora."""
+    colors = np.zeros((layout.n, 3))
+    start = 0
+    for count, strip in zip(layout.counts, tiras):
+        for color, ranges in strip.items():
+            rgb = [int(color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+            for part in str(ranges).split(","):
+                a, _, b = part.partition("-")
+                a, b = int(a), int(b or a)
+                colors[start + max(0, a):start + min(count, b + 1)] = rgb
+        start += count
+    return colors
+
+
 def load_figures(figures: list[dict] | None, layout) -> tuple[dict, list]:
     """Dibujos hechos en static/editor.html. Cada uno: {para, efecto, tiras: [{color: "0-15,30"}]}."""
     custom, moments = {}, []
     names = [p[0] for p in PARTS]
     for f in figures or []:
-        colors = np.zeros((layout.n, 3))
-        start = 0
-        for count, strip in zip(layout.counts, f.get("tiras", [])):
-            for color, ranges in strip.items():
-                rgb = [int(color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-                for part in str(ranges).split(","):
-                    a, _, b = part.partition("-")
-                    a, b = int(a), int(b or a)
-                    colors[start + max(0, a):start + min(count, b + 1)] = rgb
-            start += count
+        colors = _leds(f.get("tiras", []), layout)
         effect = f.get("efecto", "fijo")
         if f.get("para") == "MOMENTO":
             moments.append((float(f["desde"]), float(f["hasta"]), colors, effect))
@@ -110,9 +119,11 @@ class ScoreRenderer(Renderer):
         self.part_of = {int(k): v for k, v in saved.items()} if saved else self._assign(self.labels)
         medio = song.get("medio_tiempo")
         self.halftime = 136 <= song["tempo"] <= 156 if medio is None else bool(medio)
+        self.suena = self._sonidos(song.get("sonidos") or [])
         self.tandas = self._tandas()
         self.hits = self._drum_hits()
         self.hits["highs"] = v["highs"]
+        self.perdidas = self._corregir_golpes(song.get("golpes") or {})
         self.hit_times = {k: [h[0] for h in val] for k, val in self.hits.items()}
 
     # ---------- preparación ----------
@@ -126,6 +137,11 @@ class ScoreRenderer(Renderer):
         self.partes = []
         for i, (figura, donde) in enumerate(DE_FABRICA):
             e = editadas.get(str(i), {})
+            if e.get("figura") == DIBUJO:
+                e = {**e, "figura": None}
+                if e.get("dibujo"):
+                    e["figura"] = DIBUJO
+                    self.custom[i] = (_leds(e["dibujo"]["tiras"], self.L), e["dibujo"]["efecto"])
             color = paleta.rgb(e["color"]) if e.get("color") else (tonos["partes"][i] if tonos else PARTS[i][2])
             self.partes.append({"encendida": e.get("encendida", True), "figura": e.get("figura") or figura,
                                 "zona": self.zonas[e.get("donde") or donde], "color": np.array(color),
@@ -153,11 +169,33 @@ class ScoreRenderer(Renderer):
         order = sorted(set(labels[labels >= 0].tolist()), key=lambda c: -(pool == c).sum())
         return {c: 3 + i for i, c in enumerate(order[:4])}
 
+    def _sonidos(self, corregidos: list[dict]) -> list[int]:
+        """Qué parte suena en cada medio pulso (-1: solo el fondo), con lo corregido a mano encima."""
+        out = [self.part_of.get(int(e), -1) if e >= 0 else -1 for e in self.labels]
+        for c in corregidos:
+            a, b = (bisect_left(self.slots, c[k] - 0.02) for k in ("desde", "hasta"))
+            out[a:b] = [-1 if c["parte"] is None else c["parte"]] * len(out[a:b])
+        return out
+
+    def _corregir_golpes(self, golpes: dict) -> dict[str, int]:
+        """Saca y agrega golpes. Devuelve cuántos de los borrados ya no están, por clase."""
+        perdidas = {}
+        for clase, c in golpes.items():
+            lista = list(self.hits[clase])  # copia: la original puede ser la del análisis
+            for t in c["borrados"]:
+                i = min(range(len(lista)), key=lambda i: abs(lista[i][0] - t), default=None)
+                if i is None or abs(lista[i][0] - t) > 0.06:
+                    perdidas[clase] = perdidas.get(clase, 0) + 1
+                else:
+                    del lista[i]
+            self.hits[clase] = sorted([*lista, *([float(t), float(f)] for t, f in c["agregados"])], key=lambda h: h[0])
+        return perdidas
+
     def _tandas(self) -> list[tuple[int, float]]:
         """Por cada medio pulso: (número de tanda, cuándo empezó). Una tanda es el mismo sonido sin cortes."""
         out = []
-        for i, (inicio, etiqueta) in enumerate(zip(self.slots, self.labels)):
-            igual = i and etiqueta == self.labels[i - 1]
+        for i, (inicio, parte) in enumerate(zip(self.slots, self.suena)):
+            igual = i and parte == self.suena[i - 1]
             out.append(out[-1] if igual else (out[-1][0] + 1 if out else 0, float(inicio)))
         return out
 
@@ -195,12 +233,11 @@ class ScoreRenderer(Renderer):
     def voice(self, t: float) -> tuple[int, float]:
         """(parte que suena o -1, intensidad)."""
         s = bisect_right(self.slots, t) - 1
-        if s < 0 or self.labels[s] < 0:
+        if s < 0 or self.suena[s] < 0:
             return -1, 0.0
-        label = int(self.labels[s])
         i = min(len(self._wob_peak) - 1, max(0, int(t * self.fps)))
         env = min(1.0, self._curve("wobble", t) / max(0.25, float(self._wob_peak[i])))
-        return self.part_of.get(label, -1), env
+        return self.suena[s], env
 
     def hit(self, kind: str, t: float, tau: float) -> tuple[float, float, int]:
         """(intensidad actual, segundos desde el golpe, índice)."""
@@ -246,7 +283,8 @@ class ScoreRenderer(Renderer):
             return C
         if i in self.custom:
             colors, effect = self.custom[i]
-            return self._figure(C, t, colors, effect, min(1.0, fuerza) * p["intensidad"], env)
+            tope = 0.6 if p["figura"] == DIBUJO and i in GOLPES and not self.strobes else 1.0
+            return self._figure(C, t, colors, effect, min(1.0, fuerza) * tope * p["intensidad"], env)
         color = p["color"] * 0.5 + WHITE * 0.5 if i == 7 and self.tinte is None else p["color"]
         if p["figura"] == "barrido" and i < 3:  # un golpe se apaga antes de que el barrido llegue al otro lado
             fuerza = 1.0 if n >= 0 and avance < 1 else 0.0

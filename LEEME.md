@@ -8,6 +8,10 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Colores:** elegí un color principal y una de las tres paletas que sugiere. Las canciones nuevas ya vienen con una.
 - **Cada sonido:** tocá su nombre (Bombo, Sonido A) para cambiarle color, figura, lugar e intensidad, o apagarlo.
 - **Secciones:** arrastrá sus bordes, o tocá una para cambiarle el tipo, partirla o unirla.
+- **Corregir golpes:** en el panel de Bombo, Redoble, Platillos o Agudo, tocá "Corregir golpes". En su fila, un clic
+  agrega o saca un golpe, y arrastrarlo lo mueve.
+- **Corregir sonidos:** en Sonido A a D, "Corregir dónde suena". Arrastrá en un hueco para marcarlo, o sobre un tramo para borrarlo.
+- **Dibujo propio:** en Figura, elegí "Dibujo propio" y pintá los LEDs. Sale cada vez que suena ese sonido.
 - **Notas:** arrastrá en la última fila para marcar un pedazo. Escribí o dibujá cómo lo animarías.
 - **Acercar:** rueda del mouse sobre la línea de tiempo; con Shift se corre hacia los costados.
 - **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso; Ctrl+Z deshace y Ctrl+Y rehace.
