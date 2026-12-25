@@ -29,7 +29,8 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 3. **Show** (`render.py`): `render(t)` sin estado, así pausar y saltar funciona siempre.
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
-6. **Proyectos** (`proyectos.py`): una carpeta por canción. Diseño completo en `docs/superpowers/specs/`.
+6. **Edición** (`edicion.py`, `paleta.py`, `notas.py`): lo corregido a mano se guarda aparte del análisis, en `proyecto.json`.
+7. **Proyectos** (`proyectos.py`): una carpeta por canción. Diseño completo en `docs/superpowers/specs/`.
 
 ## Puntos de diseño a respetar
 - Cada tira es un rectángulo, no una línea: efectos desde abajo al centro, costados, vueltas.
@@ -42,7 +43,9 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
   en algunos temas.
 - Interruptor para apagar estrobos (fotosensibilidad) y brillo máximo. Con muchos LEDs en blanco
   conviene tener activado el limitador de corriente de WLED.
-- En WLED, desactivar el ahorro de energía del Wi-Fi ayuda a que no haya tirones.
+- No cambiar la configuración de WLED de la TV, ni el ahorro de energía: es una limitación de su fuente.
+- **Colores:** pocos y con uno que mande. El verde y el amarillo solo entran si el color principal es de esa zona.
+- La luz rebota en la pared y se difumina: en las tiras se ve mucho menos detalle que en la vista previa.
 - Luces de la PC: usar el servidor SDK de OpenRGB solo como "driver" (paquete `openrgb-python`,
   `set_custom_mode()` y `set_colors(..., fast=True)` en un hilo aparte, ~30 cuadros/s). Cada
   dispositivo entra al `Layout` con `"tipo": "linea"`. Puede requerir cerrar el software del
@@ -55,7 +58,7 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 **Sin probar:** descarga de YouTube (la nube no llega a youtube.com), Demucs, mDNS, consulta a WLED,
 tiras reales, música real y Windows.
 
-**Falta:** editar desde la página (etapas 2 y 3 del diseño de la interfaz) y las luces de la PC.
+**Falta:** la etapa 3 de la interfaz (golpes sueltos, reasignar sonidos, dibujo propio por sonido) y las luces de la PC.
 
 **De la sesión de la PC** (copiado en `spike-recuperado/`): otra prueba con su propia página, que corre
 con audio sintético. Sus IPs y lados por tira ya son los valores por defecto de `showled`.

@@ -5,7 +5,13 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 
 - **Cargar:** arrastrá una canción a la página, o pegá un link de YouTube. El show se arma solo.
 - **Retardo:** en "Tiras y retardo", tocá Empezar y mové cada control hasta que el destello y el clic coincidan.
-- **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso.
+- **Colores:** elegí un color principal y una de las tres paletas que sugiere. Las canciones nuevas ya vienen con una.
+- **Cada sonido:** tocá su nombre (Bombo, Sonido A) para cambiarle color, figura, lugar e intensidad, o apagarlo.
+- **Secciones:** arrastrá sus bordes, o tocá una para cambiarle el tipo, partirla o unirla.
+- **Notas:** arrastrá en la última fila para marcar un pedazo. Escribí o dibujá cómo lo animarías.
+- **Acercar:** rueda del mouse sobre la línea de tiempo; con Shift se corre hacia los costados.
+- **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso; Ctrl+Z deshace y Ctrl+Y rehace.
+- **Guardado:** se guarda solo, en cada cambio.
 - **Cerrar:** "Cerrar la app", al pie del inicio. También se cierra sola tras 10 minutos sin ninguna página abierta.
 - **Dónde queda todo:** `proyectos/`, una carpeta por canción. Lo borrado va a `proyectos/.papelera/`.
 
@@ -20,6 +26,7 @@ Por consola, con el Python de `C:\Proyectos\wled-show\.venv`:
 ```
 python -m showled                                   la app, con los mensajes a la vista
 python -m showled.importar "tema.mp3" --nombre "X"  agrega un proyecto
+python -m showled.notas                             las notas, con lo que detectó el análisis en cada una
 python tests/correr.py                              todas las pruebas, con tiras simuladas
 ```
 

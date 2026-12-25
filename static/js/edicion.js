@@ -28,10 +28,11 @@ export class Edicion extends EventTarget {
   #poner(e) {
     this.e = e; this.#pendiente = true; this.#decir('guardando');
     this.dispatchEvent(new Event('cambio'));
-    clearTimeout(this.#reloj); this.#reloj = setTimeout(() => this.#enviar(), 100);
+    this.#reloj ??= setTimeout(() => this.#enviar(), 100); // sin reiniciarlo: se ve mientras se arrastra
   }
   #decir(estado, error = '') { this.estado = estado; this.error = error; this.dispatchEvent(new Event('estado')); }
   async #enviar() {
+    this.#reloj = null;
     if (this.#enviando) return;
     this.#enviando = true;
     try {
@@ -42,7 +43,7 @@ export class Edicion extends EventTarget {
       }
     } catch (err) {
       this.#decir('error', err.message);
-      if (err.red) { this.#pendiente = true; this.#reloj = setTimeout(() => this.#enviar(), 2000); } // la app no está: insistir
+      if (err.red) { this.#pendiente = true; this.#reloj ??= setTimeout(() => this.#enviar(), 2000); } // la app no está: insistir
     }
     this.#enviando = false;
     if (this.#pendiente && this.estado !== 'error') this.#enviar();

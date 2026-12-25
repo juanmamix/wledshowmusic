@@ -6,19 +6,25 @@ Leer primero este archivo, después `docs/superpowers/specs/2026-12-25-interfaz-
 - **Etapa 1 de la interfaz: hecha.** Proyectos, reproducción, vista previa, retardo por tira, calibración e ícono.
   Pruebas: `python tests/correr.py`.
 - **Probado en las tiras reales:** el patrón y el tema completo, con `tools/patron.py` y `tools/tocar.py`. Juan: "se vio bien".
-- **Falta probar con Juan:** la página nueva en las tiras y la calibración.
+- **Etapa 2: hecha.** Color principal con paleta sugerida, edición de sonidos, secciones y compás, notas con texto o dibujo,
+  guardado automático y deshacer. Probada en Chrome con tiras simuladas, **no en las tiras reales**.
+- **Falta probar con Juan:** la edición en las tiras y la calibración del retardo.
 - **YouTube:** el 25 de diciembre pidió iniciar sesión para comprobar que no es un robot. No esquivar ese control;
   la app lo explica y ofrece cargar el archivo.
 - **Demucs:** la opción está en la página, sin probar.
 
 ## Próximo paso
-Etapa 2: editar secciones, compás y cada sonido (color, figura, lugar, intensidad), con guardado automático y deshacer.
-Hay que escribir su plan. `tests/referencia/` asegura que, sin ediciones, el show no cambie.
+1. Leer las notas de Juan con `python -m showled.notas` y usarlas para mejorar figuras y análisis.
+2. Etapa 3: golpes sueltos, reasignar sonidos y dibujo propio para cada sonido.
+3. **Al terminar las etapas, recordarle a Juan** que señale en qué parte de Gunslinger pasa esto, y no corregirlo antes de hablarlo:
+   - se superponen efectos y, con el rebote en la pared, casi no se notan;
+   - un efecto cambia de golpe a otro que dura menos de un segundo y vuelve el anterior.
 
 ## Devolución de Juan
 - Cada sonido que se repite tiene siempre la misma figura, en el mismo lugar.
 - La v2 le encantó en varios efectos; cambiaría otros, todavía sin definir.
 - Quiere poder dibujar o editar figuras de forma simple.
+- Los colores le resultaban demasiado variados. Ejemplo: violeta va con blanco, azul y algún rojo; no con verde ni amarillo.
 - **No tocar la configuración de WLED**, en especial el ahorro de energía de la TV: es una limitación de su fuente.
 
 ## No tocar

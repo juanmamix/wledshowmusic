@@ -68,6 +68,13 @@ class Partes(unittest.TestCase):
         self.assertEqual(cuadros(t=t, figuras=fig)[:, 0].min(), 0)
         self.assertGreater(cuadros(t=t, figuras=fig, strobes=False)[:, 0].min(), 0.5)
 
+    def test_dibujo_hecho_con_mas_leds(self):
+        """Si cambia la cantidad de LEDs, lo que sobra del dibujo se ignora."""
+        fig = [{"para": "MOMENTO", "efecto": "fijo", "desde": 50, "hasta": 75, "tiras": [{"#ffffff": "80-300"}, {"#ff0000": "400"}]}]
+        f = cuadros(t=np.arange(57, 58, 0.1), figuras=fig)  # lejos del destello con que entra el drop
+        self.assertEqual((f[:, :80].max(), f[:, 91:].max()), (0, 0))
+        self.assertGreater(f[:, 80:91].min(), 0.9)
+
     def test_paleta_tine_todo(self):
         f = cuadros(paleta={"principal": "#ff0000", "tipo": "unico"}, t=tiempos(CANCION))
         self.assertLess((f[..., 2] - f[..., 0]).max(), 0.01, "con un solo color rojo nada puede ser más azul que rojo")

@@ -23,14 +23,14 @@ Lo que falta o es `null` queda en automático.
 
 ## Tareas
 
-- [ ] **1. `paleta.py`.** `sugerir(principal) -> list[dict]` y `colores(principal, tipo) -> {"partes": [8 colores], "fondo"}`.
+- [x] **1. `paleta.py`.** `sugerir(principal) -> list[dict]` y `colores(principal, tipo) -> {"partes": [8 colores], "fondo"}`.
       Pruebas: violeta da blanco, azul y un rojo, sin verde ni amarillo; ningún principal fuera de esa zona los trae; blanco y gris funcionan.
-- [ ] **2. `score.py`.** Figuras separadas del lugar: `base, todo, puntos, barras, cierre, giro, barrido`; dónde: `tv, monitor, las dos`.
+- [x] **2. `score.py`.** Figuras separadas del lugar: `base, todo, puntos, barras, cierre, giro, barrido`; dónde: `tv, monitor, las dos`.
       Pruebas: cuadros de referencia idénticos; cada edición cambia solo su parte; toda figura en todo lugar da luz en ese lugar y solo ahí.
-- [ ] **3. `edicion.py` y `proyectos.py`.** `limpiar(edicion, duracion)` valida; `guardar_edicion(id, edicion)`. Lee las secciones guardadas por la etapa 1.
-- [ ] **4. Servidor.** `POST /api/songs/{id}` con `{"edicion"}`; `GET /api/paletas?color=`; `python -m showled.notas`.
-- [ ] **5. Página.** Panel lateral según lo elegido (canción, sonido, sección o nota), línea de tiempo con acercamiento y edición, dibujo sobre los LEDs, guardado y deshacer.
-- [ ] **6. Cierre.** Pruebas, Chrome con tiras simuladas, documentación.
+- [x] **3. `edicion.py` y `proyectos.py`.** `limpiar(edicion, duracion)` valida; `guardar_edicion(id, edicion)`. Lee las secciones guardadas por la etapa 1.
+- [x] **4. Servidor.** `POST /api/songs/{id}` con `{"edicion"}`; `GET /api/paletas?color=`; `python -m showled.notas`.
+- [x] **5. Página.** Panel lateral según lo elegido (canción, sonido, sección o nota), línea de tiempo con acercamiento y edición, dibujo sobre los LEDs, guardado y deshacer.
+- [x] **6. Cierre.** Pruebas, Chrome con tiras simuladas, documentación.
 
 ## Review Focus
 
