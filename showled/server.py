@@ -30,17 +30,18 @@ def pistas(dibujo) -> list[dict]:
     """Cómo se ve cada parte y qué hace a lo largo del tema, para el panel y la línea de tiempo."""
     zona = lambda p: next(k for k, z in dibujo.zonas.items() if z is p["zona"])
     out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"], "figura": p["figura"],
-            "donde": zona(p), "intensidad": p["intensidad"]} for i, p in enumerate(dibujo.partes)]
+            "donde": zona(p), "intensidad": p["intensidad"], "pista": "bateria" if i < 3 else "musica", "usada": True}
+           for i, p in enumerate(dibujo.partes)]
     for i, clase in GOLPES.items():
         out[i]["perdidas"] = dibujo.perdidas.get(clase, 0)
         out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
+    viejo = dibujo.song.get("motor", 1) < 2
     for i in VOCES:
-        out[i]["tramos"] = []
-    slots = dibujo.slots
-    for j, (inicio, parte) in enumerate(zip(slots, dibujo.suena)):
+        out[i].update(tramos=[], usada=i in dibujo.suena or viejo and i < 7)
+    fines = [*dibujo.slots[1:], dibujo.song["duration"]]
+    for inicio, fin, parte in zip(dibujo.slots, fines, dibujo.suena):
         if parte < 0:
             continue
-        fin = slots[j + 1] if j + 1 < len(slots) else dibujo.song["duration"]
         tramos = out[parte]["tramos"]
         if tramos and tramos[-1][1] == inicio:
             tramos[-1][1] = fin
@@ -280,7 +281,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "edicion")}
         dibujo = motor.dibujo(id)
         return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(dibujo),
-                "slots": [round(float(t), 3) for t in dibujo.slots]}
+                "slots": [round(float(t), 3) for t in dibujo.slots], "motor": song.get("motor", 1),
+                "otro": song["otro"], "pistas_audio": biblioteca.pistas(id)}
 
     async def get_song(request):
         return web.json_response(await asyncio.to_thread(abrir, request.match_info["id"]))
@@ -303,6 +305,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
             await asyncio.to_thread(biblioteca.renombrar, id, str((await cuerpo(request)).get("nombre", "")))
         elif accion == "duplicar":
             id = await asyncio.to_thread(biblioteca.duplicar, id)
+        elif accion == "alternar":
+            await asyncio.to_thread(biblioteca.alternar, id)
         elif accion == "borrar":
             await asyncio.to_thread(biblioteca.borrar, id)
             motor.olvidar(id)
@@ -310,8 +314,21 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
             app["abrir_carpeta"](await asyncio.to_thread(biblioteca.carpeta, id))
         return web.json_response({"ok": True, "id": id})
 
+    async def post_trabajo(request):
+        """Tareas largas sobre un proyecto: separar las pistas para escucharlas, o analizarlo de nuevo."""
+        id, hacer = request.match_info["id"], {"separar": biblioteca.separar, "reanalizar": biblioteca.reanalizar}
+
+        def work(progreso):
+            hacer[request.match_info["trabajo"]](id, progreso)
+            return {"id": id}
+
+        return start_job(work)
+
     async def get_media(request):
         id = request.match_info["id"]
+        if pista := request.query.get("pista"):
+            ruta = await asyncio.to_thread(biblioteca.ruta_pista, id, pista)
+            return web.FileResponse(ruta, headers={"Content-Type": "audio/flac"})
         ruta = await (asyncio.to_thread(audio.clics, cache / "clics.wav") if id == CALIBRAR
                       else asyncio.to_thread(biblioteca.wav, id))
         return web.FileResponse(ruta, headers={"Content-Type": "audio/wav"})
@@ -359,7 +376,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.post("/api/test", post_test), web.post("/api/upload", post_upload),
         web.post("/api/youtube", post_youtube), web.get("/api/jobs/{job}", get_job),
         web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
-        web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta}", post_accion),
+        web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta|alternar}", post_accion),
+        web.post("/api/songs/{id}/{trabajo:separar|reanalizar}", post_trabajo),
         web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")

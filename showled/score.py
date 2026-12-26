@@ -1,15 +1,13 @@
 """La "partitura visual": cada sonido tiene siempre la misma figura, color y lugar.
 
-1. find_voices: agrupa por timbre cada medio pulso del tema, así los sonidos que
-   vuelven quedan con la misma etiqueta.
-2. ScoreRenderer: le da a cada etiqueta (y a cada golpe de batería) un sitio fijo.
+sonidos.detectar agrupa por timbre cada medio pulso del tema, así los sonidos que vuelven
+quedan con la misma etiqueta. ScoreRenderer le da a cada etiqueta (y a cada golpe) un sitio fijo.
 """
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 
 import numpy as np
-from scipy.signal import find_peaks
 
 from . import paleta
 from .render import WHITE, Renderer, _over, _pulse
@@ -24,51 +22,19 @@ PARTS = [
     ("SONIDO C", "TV arriba", (1.00, 0.70, 0.00)),
     ("SONIDO D", "monitor gira", (0.05, 0.20, 1.00)),
     ("AGUDO", "barrido", (1.00, 0.20, 0.60)),
+    ("SONIDO E", "TV barrido", (0.00, 0.60, 1.00)),
 ]
-VOICE_COUNT = 5  # A, B, C, D y el fondo
 FIGURAS = {
     "base": "Desde abajo", "todo": "Pantalla entera", "puntos": "Puntos que saltan", "barras": "Barras que suben",
     "cierre": "Esquinas al centro", "giro": "Dos puntos que giran", "barrido": "Barrido",
 }
 DIBUJO = "dibujo"  # la figura dibujada a mano; si todavía no hay dibujo, queda la de fábrica
 GOLPES = {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}
-VOCES = (3, 4, 5, 6)
+VOCES = (3, 4, 5, 6, 8)  # sonidos A a E
 DONDE = {"tv": "TV", "monitor": "Monitor", "las dos": "Las dos"}
 # (figura, dónde) de cada parte si no se edita, en el orden de PARTS
 DE_FABRICA = [("base", "tv"), ("todo", "monitor"), ("puntos", "monitor"), ("barras", "tv"), ("barras", "monitor"),
-              ("cierre", "tv"), ("giro", "monitor"), ("barrido", "las dos")]
-
-
-def find_voices(harmonic: np.ndarray, high_flux: np.ndarray, sr: int, hop: int,
-                beats: list[float], duration: float) -> dict:
-    """harmonic: espectrograma armónico (bins x cuadros). Devuelve etiquetas por medio pulso."""
-    import librosa
-    from sklearn.cluster import KMeans
-
-    mel = librosa.filters.mel(sr=sr, n_fft=2 * (harmonic.shape[0] - 1), n_mels=64, fmin=30, fmax=10000)
-    M = np.log1p(100 * mel.dot(harmonic / (harmonic.max() + 1e-9) * 100))
-    b = np.asarray(beats)
-    slots = np.sort(np.concatenate([b, (b[:-1] + b[1:]) / 2]))
-    slots = slots[slots < duration - 0.25]
-    shapes, levels = [], []
-    for start, end in zip(slots, np.append(slots[1:], duration)):
-        i = min(int(start * sr / hop), M.shape[1] - 4)
-        j = max(i + 3, int(end * sr / hop))
-        parts = np.array_split(M[:, i:j], 3, axis=1)
-        shapes.append(np.concatenate([p.mean(axis=1) for p in parts]))
-        levels.append(float(M[:, i:j].mean()))
-    X, levels = np.array(shapes), np.array(levels)
-    loud = levels > 0.45 * np.percentile(levels, 95)
-    labels = np.full(len(slots), -1)
-    if loud.sum() >= VOICE_COUNT * 4:
-        Z = X[loud] - X[loud].mean(axis=1, keepdims=True)
-        Z /= np.linalg.norm(Z, axis=1, keepdims=True) + 1e-9
-        labels[loud] = KMeans(VOICE_COUNT, n_init=30, random_state=0).fit_predict(Z)
-
-    flux = high_flux / (np.percentile(high_flux, 99) + 1e-9)
-    peaks, _ = find_peaks(flux, height=0.75, distance=int(1.2 * sr / hop), prominence=0.4)
-    return {"slots": [round(float(s), 3) for s in slots], "labels": [int(v) for v in labels],
-            "highs": [[round(float(p * hop / sr), 3), round(float(min(1, flux[p])), 3)] for p in peaks]}
+              ("cierre", "tv"), ("giro", "monitor"), ("barrido", "las dos"), ("barrido", "tv")]
 
 
 def _leds(tiras: list[dict], layout) -> np.ndarray:
@@ -114,9 +80,11 @@ class ScoreRenderer(Renderer):
         self.zonas = {"tv": self.tv, "monitor": self.mon, "las dos": np.ones(layout.n, dtype=bool)}
         self._configurar_partes(song)
         self.downbeat = (song["downbeat"] + int(song.get("compas") or 0)) % 4
-        self.labels = self._steady(np.array(v["labels"]))
+        # el motor 1 dejaba el quinto grupo de fondo y saltaba mucho: _steady lo ordena un poco
+        viejo = song.get("motor", 1) < 2
+        self.labels = self._steady(np.array(v["labels"])) if viejo else np.array(v["labels"])
         saved = song.get("reparto")  # el proyecto lo deja fijo: editar secciones no baraja los sonidos
-        self.part_of = {int(k): v for k, v in saved.items()} if saved else self._assign(self.labels)
+        self.part_of = {int(k): v for k, v in saved.items()} if saved else self._assign(VOCES[:4] if viejo else VOCES)
         medio = song.get("medio_tiempo")
         self.halftime = 136 <= song["tempo"] <= 156 if medio is None else bool(medio)
         self.suena = self._sonidos(song.get("sonidos") or [])
@@ -161,13 +129,14 @@ class ScoreRenderer(Renderer):
                         out[idx[out[idx] >= 0]] = values[counts.argmax()]
         return out
 
-    def _assign(self, labels: np.ndarray) -> dict[int, int]:
-        """Los cuatro grupos más presentes en los drops son A, B, C y D; el resto es fondo."""
+    def _assign(self, lugares: tuple[int, ...]) -> dict[int, int]:
+        """Los más presentes en los drops van primero."""
+        labels = self.labels
         strong = np.array([self.song["sections"][self.section_at(t)]["type"] in ("drop", "coro")
                            for t in self.slots])
         pool = labels[strong & (labels >= 0)] if (strong & (labels >= 0)).any() else labels[labels >= 0]
         order = sorted(set(labels[labels >= 0].tolist()), key=lambda c: -(pool == c).sum())
-        return {c: 3 + i for i, c in enumerate(order[:4])}
+        return dict(zip(order, lugares))
 
     def _sonidos(self, corregidos: list[dict]) -> list[int]:
         """Qué parte suena en cada medio pulso (-1: solo el fondo), con lo corregido a mano encima."""
@@ -251,8 +220,8 @@ class ScoreRenderer(Renderer):
     def levels(self, t: float) -> list[float]:
         part, env = self.voice(t)
         out = [self.hit("kicks", t, 0.16)[0], self.hit("snares", t, 0.16)[0], self.hit("hats", t, 0.09)[0]]
-        out += [(0.35 + 0.65 * env) if part == k else 0.0 for k in (3, 4, 5, 6)]
-        out.append(self.hit("highs", t, 0.3)[0])
+        out += [(0.35 + 0.65 * env) if part == k else 0.0 for k in range(3, len(PARTS))]
+        out[7] = self.hit("highs", t, 0.3)[0]
         return out
 
     # ---------- dibujo ----------
@@ -277,9 +246,9 @@ class ScoreRenderer(Renderer):
         donde = L.x if zona.all() else L.u  # en una sola pantalla, la cruza entera
         return zona * np.exp(-((donde - (x if n % 2 == 0 else 1 - x)) / 0.09) ** 2)
 
-    def _parte(self, C, t: float, i: int, fuerza: float, env: float, n: int, avance: float):
+    def _parte(self, C, t: float, i: int, fuerza: float, env: float, n: int, avance: float, solo: int | None):
         p = self.partes[i]
-        if not p["encendida"]:
+        if i != solo if solo is not None else not p["encendida"]:
             return C
         if i in self.custom:
             colors, effect = self.custom[i]
@@ -312,6 +281,34 @@ class ScoreRenderer(Renderer):
             mask = mask & (L.v <= 0.15 + 0.85 * env)
         return _over(C, mask * level, colors)
 
+    def _sonando(self, C, t: float, solo: int | None = None):
+        """Las figuras de todo lo que suena en t, o de una sola parte aunque esté apagada."""
+        part, env = self.voice(t)
+        if part >= 0:
+            tanda, desde = self.tandas[bisect_right(self.slots, t) - 1]
+            pasos = (t - desde) / self.period * 2  # saltos y barridos duran medio pulso, lo mismo que el sonido más corto
+            C = self._parte(C, t, part, 0.7 + 0.3 * env, env, tanda + int(pasos), pasos % 1, solo)
+        kick, since, n = self.hit("kicks", t, 0.14)
+        C = self._parte(C, t, 0, kick * 1.4, kick, n, since / self.period, solo)
+        snare, since, n = self.hit("snares", t, 0.11)
+        C = self._parte(C, t, 1, snare, snare, n, since / self.period, solo)
+        hat, since, n = self.hit("hats", t, 0.08)
+        C = self._parte(C, t, 2, hat * 1.3, hat, n, since / self.period, solo)
+        _, since, n = self.hit("highs", t, 1.0)
+        if n >= 0 and since < self.period:
+            avance = since / self.period
+            if 7 in self.custom:
+                C = self._parte(C, t, 7, 1 - avance, avance, n, avance, solo)
+            else:  # el barrido va a pleno hasta salir; las demás figuras se apagan de a poco
+                fuerza = 1.0 if self.partes[7]["figura"] == "barrido" else 1 - avance
+                C = self._parte(C, t, 7, fuerza, 1 - avance, n, avance, solo)
+        return C
+
+    def render_solo(self, t: float, parte: int) -> np.ndarray:
+        """Una sola parte sobre negro, para trabajarla aparte."""
+        C = np.zeros((self.L.n, 3))
+        return np.clip(self._sonando(C, t, parte), 0, 1) if 0 <= t < self.song["duration"] else C
+
     def render(self, t: float) -> np.ndarray:
         L = self.L
         C = np.zeros((L.n, 3))
@@ -320,13 +317,11 @@ class ScoreRenderer(Renderer):
         sec = self.song["sections"][self.section_at(t)]
         kind = sec["type"]
         p = float(np.clip((t - sec["start"]) / max(0.1, sec["end"] - sec["start"]), 0, 1))
-        part, env = self.voice(t)
         _, ph = self._beat(t)
 
-        if part >= 0 and not self.partes[part]["encendida"]:
-            part = -1
         # fondo: solo en las partes sin voces A-D, muy tenue, para que las figuras resalten
-        if part < 0:
+        part, _ = self.voice(t)
+        if part < 0 or not self.partes[part]["encendida"]:
             breath = 0.10 + 0.22 * self._curve("loud", t)
             wave = 0.6 + 0.4 * np.sin(2 * np.pi * (L.ang - t * 0.06))
             C = self.fondo * (wave * breath)[:, None]
@@ -337,26 +332,7 @@ class ScoreRenderer(Renderer):
             C = _over(C, fill * (0.25 + 0.65 * gate), (np.array((0.35, 0.35, 0.35)) + WHITE * 0.4 * p) if self.tinte is None
                       else self.tinte * (1 - 0.8 * p) + WHITE * 0.8 * p)
 
-        if part >= 0:
-            slot = bisect_right(self.slots, t) - 1
-            tanda, desde = self.tandas[slot]
-            pasos = (t - desde) / self.period * 2  # saltos y barridos duran medio pulso, lo mismo que el sonido más corto
-            C = self._parte(C, t, part, 0.7 + 0.3 * env, env, tanda + int(pasos), pasos % 1)
-        kick, since, n = self.hit("kicks", t, 0.14)
-        C = self._parte(C, t, 0, kick * 1.4, kick, n, since / self.period)
-        snare, since, n = self.hit("snares", t, 0.11)
-        C = self._parte(C, t, 1, snare, snare, n, since / self.period)
-        hat, since, n = self.hit("hats", t, 0.08)
-        C = self._parte(C, t, 2, hat * 1.3, hat, n, since / self.period)
-        _, since, n = self.hit("highs", t, 1.0)
-        if n >= 0 and since < self.period:
-            avance = since / self.period
-            if 7 in self.custom:
-                C = self._parte(C, t, 7, 1 - avance, avance, n, avance)
-            else:  # el barrido va a pleno hasta salir; las demás figuras se apagan de a poco
-                fuerza = 1.0 if self.partes[7]["figura"] == "barrido" else 1 - avance
-                C = self._parte(C, t, 7, fuerza, 1 - avance, n, avance)
-
+        C = self._sonando(C, t)
         for start, end, colors, effect in self.moments:  # un momento dibujado reemplaza todo
             if start <= t < end:
                 C = self._figure(np.zeros((L.n, 3)), t, colors, effect, 1.0,

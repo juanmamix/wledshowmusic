@@ -2,6 +2,7 @@ import colorsys
 import unittest
 
 import apoyo  # noqa: F401
+from showled.score import PARTS
 from showled.paleta import TIPOS, colores, principal_para, sugerir
 
 
@@ -39,7 +40,7 @@ class Paleta(unittest.TestCase):
         for c in ("#000000", "#ffffff", "#808080", "#ff0000", "#00ff00", "#0a0a0b"):
             for t in TIPOS:
                 p = colores(c, t)
-                self.assertEqual(len(p["partes"]), 8)
+                self.assertEqual(len(p["partes"]), len(PARTS))
                 for rgb in [*p["partes"], p["fondo"]]:
                     self.assertTrue(all(0 <= v <= 1 for v in rgb))
                 self.assertTrue(all(max(rgb) > 0.4 for rgb in p["partes"]), (c, t))

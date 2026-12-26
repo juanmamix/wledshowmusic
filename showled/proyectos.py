@@ -2,6 +2,7 @@
 
     proyectos/Mi tema/cancion.mp3     la canción
                       analisis.json   lo automático; se puede rehacer
+                      analisis-otro.json   el que no se está usando, si se volvió a analizar
                       proyecto.json   nombre y todo lo corregido a mano
 """
 from __future__ import annotations
@@ -15,16 +16,21 @@ import time
 import uuid
 from pathlib import Path
 
+import numpy as np
+
 from . import analysis, audio, paleta, stems as separador
 from .config import DEFAULT_CONFIG
 from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
 from .layout import Layout
 from .render import TYPES
-from .score import ScoreRenderer
+from .score import VOCES, ScoreRenderer
 from .sources import MEDIA_EXT
 
 VERSION = 1
 PAPELERA = ".papelera"
+OTRO = "analisis-otro.json"
+# lo que habla de las letras o del pulso de un análisis: cada análisis tiene lo suyo
+DEL_ANALISIS = ("stems", "reparto", "reparto_de", "reparto_manual", "compas", "partes", "sonidos")
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
 RESERVADOS = {"con", "prn", "aux", "nul", *(f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10))}
 
@@ -53,6 +59,12 @@ def leer_secciones(texto: str) -> list[dict]:
     return out
 
 
+def marca(analisis: dict) -> list:
+    """Con qué análisis se hizo un reparto. Los del motor 1 se guardaban sin decirlo."""
+    motor = analisis.get("motor", 1)
+    return [analisis["version"], analisis["stems"], *([motor] if motor > 1 else [])]
+
+
 def huella(archivo: Path) -> str:
     h = hashlib.sha1()
     with open(archivo, "rb") as f:
@@ -76,6 +88,33 @@ def _insistir(accion):
             if espera is None:
                 raise ValueError("Windows tiene abierta esa carpeta. Cerrala y probá de nuevo.") from None
             time.sleep(espera)
+
+
+def _mismo_uno(antes: dict, nuevo: dict) -> int:
+    """El corrimiento del compás que deja el "1" donde estaba, si se había corregido a mano."""
+    if not antes["compas"]:
+        return 0
+    k = (antes["downbeat"] + antes["compas"]) % 4
+    beats = np.asarray(nuevo["beats"])
+    votos = [(int(np.abs(beats - t).argmin()) - nuevo["downbeat"]) % 4 for t in antes["beats"][k::4]]
+    return int(np.bincount(votos, minlength=4).argmax())
+
+
+def _mismas_letras(antes: dict, nuevo: dict, reparto: dict) -> dict:
+    """Le deja cada letra al sonido nuevo que más coincide en el tiempo con el que la tenía."""
+    from scipy.optimize import linear_sum_assignment
+
+    viejo = ScoreRenderer({**antes, "sonidos": []}, Layout(DEFAULT_CONFIG["devices"]))
+    etiquetas = sorted(int(e) for e in reparto)
+    if not etiquetas:
+        return reparto
+    juntos = np.zeros((len(etiquetas), len(VOCES)))
+    for i, e in enumerate(etiquetas):
+        juntos[i, VOCES.index(reparto[str(e)])] = 0.5  # sin coincidencias, la que le tocaría en un tema nuevo
+        for t, otra in zip(nuevo["voices"]["slots"], nuevo["voices"]["labels"]):
+            if otra == e and (parte := viejo.voice(t + 0.05)[0]) >= 0:
+                juntos[i, VOCES.index(parte)] += 1
+    return {str(etiquetas[i]): VOCES[j] for i, j in zip(*linear_sum_assignment(-juntos))}
 
 
 class Proyectos:
@@ -150,6 +189,7 @@ class Proyectos:
             progreso("Leyendo el audio")
             audio.wav(cancion, self._ruta_wav(datos))
             analisis = self._analizar(tmp, datos, progreso)
+            _escribir(tmp / "analisis.json", analisis)
             datos["duracion"] = analisis["duration"]
             principal = paleta.principal_para(analisis["note"], analisis["presence"])
             datos.update(limpiar({"secciones": secciones or None, "paleta": {"principal": principal, "tipo": "acento"}},
@@ -171,10 +211,8 @@ class Proyectos:
             raise ValueError("No pude leer el audio de ese archivo.") from e
         partes = None
         if datos.get("stems") and separador.available():
-            partes = separador.separate(cancion, audio.ffmpeg_path(), progreso)
-        analisis = analysis.analyze(y, partes, progreso)
-        _escribir(carpeta / "analisis.json", analisis)
-        return analisis
+            partes = separador.separate(cancion, audio.ffmpeg_path(), progreso, self.cache / datos["huella"])
+        return analysis.analyze(y, partes, progreso)
 
     @staticmethod
     def _repartir(datos: dict, analisis: dict) -> None:
@@ -182,7 +220,7 @@ class Proyectos:
         cancion = {**analisis, "sections": Proyectos._secciones(datos, analisis)}
         parte = ScoreRenderer(cancion, Layout(DEFAULT_CONFIG["devices"])).part_of
         datos["reparto"] = {str(k): int(v) for k, v in parte.items()}
-        datos["reparto_de"] = [analisis["version"], analisis["stems"]]
+        datos["reparto_de"] = marca(analisis)
         datos["reparto_manual"] = None  # hablaba de las etiquetas del análisis anterior
 
     @staticmethod
@@ -205,14 +243,16 @@ class Proyectos:
                 return analisis
         except (OSError, ValueError, KeyError):
             pass
-        return self._analizar(d, datos)
+        analisis = self._analizar(d, datos)
+        _escribir(ruta, analisis)
+        return analisis
 
     def cargar(self, id: str) -> dict:
         """Análisis más todo lo corregido. No modificar las listas del análisis: se comparten."""
         with self.candado:
             d, datos = self._uno(id)
             analisis = self._analisis(d, datos)
-            if datos.get("reparto_de") != [analisis["version"], analisis["stems"]]:
+            if datos.get("reparto_de") != marca(analisis):
                 self._repartir(datos, analisis)
                 _escribir(d / "proyecto.json", datos)
         edicion = {k: datos.get(k, VACIA[k]) for k in CAMPOS}
@@ -220,7 +260,7 @@ class Proyectos:
             edicion["secciones"] = [{"start": s["start"], "type": s["type"]} for s in edicion["secciones"]]
         figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
-        return {**analisis, "id": id, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
+        return {**analisis, "id": id, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
                 **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos")}}
 
@@ -242,6 +282,62 @@ class Proyectos:
             propuesta = dict(datos)
             self._repartir(propuesta, self._analisis(d, datos))
         return propuesta["reparto"]
+
+    # ---------- volver a analizar ----------
+    def reanalizar(self, id: str, progreso=lambda m: None) -> None:
+        """Analiza con el motor de ahora. Lo anterior queda guardado: ver `alternar`."""
+        d, datos = self._uno(id)
+        nuevo = self._analizar(d, {**datos, "stems": separador.available()}, progreso)  # sin candado: tarda
+        with self.candado:
+            antes = self.cargar(id)
+            d, datos = self._uno(id)
+            anterior = {k: datos.get(k) for k in DEL_ANALISIS}
+            datos.update(stems=nuevo["stems"], reparto_manual=None, compas=_mismo_uno(antes, nuevo))
+            self._repartir(datos, nuevo)
+            tocadas = {int(k) for k in datos.get("partes") or {}} & set(VOCES)
+            if tocadas or datos.get("sonidos"):
+                datos["reparto"] = _mismas_letras(antes, nuevo, datos["reparto"])
+            datos["otro"], datos["editado"] = anterior, time.time()
+            _escribir(d / "analisis-nuevo.json", nuevo)
+            _insistir(lambda: (d / "analisis.json").replace(d / OTRO))
+            _insistir(lambda: (d / "analisis-nuevo.json").replace(d / "analisis.json"))
+            _escribir(d / "proyecto.json", datos)
+
+    def alternar(self, id: str) -> None:
+        """Cambia entre el análisis que se usa y el otro, cada uno con sus letras y su compás."""
+        with self.candado:
+            d, datos = self._uno(id)
+            if "otro" not in datos or not (d / OTRO).exists():
+                raise ValueError("Este proyecto tiene un solo análisis.")
+            actual = {k: datos.get(k) for k in DEL_ANALISIS}
+            datos.update({k: v for k, v in datos["otro"].items()}, otro=actual, editado=time.time())
+            paso = d / "analisis-paso.json"
+            _insistir(lambda: (d / OTRO).replace(paso))
+            _insistir(lambda: (d / "analisis.json").replace(d / OTRO))
+            _insistir(lambda: paso.replace(d / "analisis.json"))
+            _escribir(d / "proyecto.json", datos)
+
+    # ---------- pistas para escuchar ----------
+    def pistas(self, id: str) -> list[str]:
+        rutas = separador.rutas(self.cache / self._uno(id)[1]["huella"])
+        return [p for p, r in rutas.items() if r.exists()]
+
+    def ruta_pista(self, id: str, pista: str) -> Path:
+        ruta = separador.rutas(self.cache / self._uno(id)[1]["huella"]).get(pista)
+        if not ruta or not ruta.exists():
+            raise ValueError("Esa pista todavía no está separada.")
+        return ruta
+
+    def separar(self, id: str, progreso=lambda m: None) -> None:
+        """Deja las pistas para escuchar, sin tocar el análisis."""
+        d, datos = self._uno(id)
+        if len(self.pistas(id)) == len(separador.PISTAS):
+            return
+        if not separador.available():
+            raise ValueError("Para separar las pistas falta instalar Demucs.")
+        if datos["duracion"] > separador.LARGA:
+            raise ValueError("La canción dura más de 15 minutos: las pistas ocuparían demasiado lugar.")
+        separador.separate(str(d / datos["cancion"]), audio.ffmpeg_path(), progreso, self.cache / datos["huella"])
 
     def renombrar(self, id: str, nombre: str) -> None:
         nombre = nombre.strip()[:200]
@@ -275,10 +371,11 @@ class Proyectos:
             papelera.mkdir(exist_ok=True)
             _insistir(lambda: d.rename(self._libre(papelera, d.name)))
             if not any(x["huella"] == datos["huella"] for _, x in self._todos()):
-                try:
-                    self._ruta_wav(datos).unlink(missing_ok=True)  # es una copia: se rehace sola
-                except OSError:
-                    pass  # todavía está sonando en alguna página
+                for copia in (self._ruta_wav(datos), *separador.rutas(self.cache / datos["huella"]).values()):
+                    try:
+                        copia.unlink(missing_ok=True)  # se rehacen solas
+                    except OSError:
+                        pass  # todavía está sonando en alguna página
 
     # ---------- audio para el navegador ----------
     def _ruta_wav(self, datos: dict) -> Path:

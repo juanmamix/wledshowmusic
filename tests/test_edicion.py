@@ -29,7 +29,7 @@ class Limpiar(unittest.TestCase):
         nan = float("nan")
         malas = [{"secciones": []}, {"secciones": [{"start": nan, "type": "drop"}]}, {"compas": 4}, {"compas": "x"},
                  {"paleta": {"principal": "violeta", "tipo": "acento"}}, {"paleta": {"principal": "#8a2be2", "tipo": "x"}},
-                 {"partes": {"8": {}}}, {"partes": {"0": {"figura": "x"}}}, {"partes": {"0": {"donde": "techo"}}},
+                 {"partes": {"9": {}}}, {"partes": {"0": {"figura": "x"}}}, {"partes": {"0": {"donde": "techo"}}},
                  {"partes": {"0": {"color": "red"}}}, {"partes": {"0": {"intensidad": nan}}}, {"partes": []},
                  {"notas": [{**NOTA, "hasta": 9}]}, {"notas": [{**NOTA, "parte": 9}]}, {"notas": ["x"]},
                  {"notas": [{**NOTA, "dibujo": {"efecto": "x", "tiras": []}}]},

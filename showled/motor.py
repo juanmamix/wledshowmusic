@@ -59,7 +59,13 @@ class Sesion:
         self.song: str | None = None
         self.t, self.marca, self.playing, self.rate = 0.0, 0.0, False, 1.0
         self.tiras, self.cuadro, self.solo = True, False, None
+        self.parte: int | None = None  # el sonido aislado, si hay uno
         self.redibujar = False
+
+    def pintar(self, dibujo, t: float) -> np.ndarray:
+        if self.parte is not None and hasattr(dibujo, "render_solo"):
+            return dibujo.render_solo(t, self.parte)
+        return dibujo.render(t)
 
     def posicion(self, ahora: float) -> float:
         return self.t + (ahora - self.marca) * self.rate if self.playing else self.t
@@ -146,7 +152,8 @@ class Motor:
         try:
             t, playing, rate = float(m["t"]), bool(m["playing"]), float(m.get("rate", 1.0))
             solo = m.get("solo")
-            if not (math.isfinite(t) and 0.05 <= rate <= 4 and (solo is None or isinstance(solo, int))):
+            parte = m.get("parte")
+            if not (math.isfinite(t) and 0.05 <= rate <= 4 and all(x is None or isinstance(x, int) for x in (solo, parte))):
                 return
         except (KeyError, TypeError, ValueError, AttributeError):
             return
@@ -159,9 +166,10 @@ class Motor:
                 previsto = s.posicion(ahora)
                 t = previsto + 0.1 * (t - previsto)
             arranca = playing and not (s.playing and s.song == song)
-            nuevo = (song, t, m.get("cuadro"), solo)
-            s.redibujar |= nuevo != (s.song, s.t, s.cuadro, s.solo) or playing != s.playing
+            nuevo = (song, t, m.get("cuadro"), solo, parte)
+            s.redibujar |= nuevo != (s.song, s.t, s.cuadro, s.solo, s.parte) or playing != s.playing
             s.song, s.t, s.marca, s.playing, s.rate, s.solo = song, t, ahora, playing, rate, solo
+            s.parte = parte
             s.tiras, s.cuadro = bool(m.get("tiras", True)), bool(m.get("cuadro"))
             if arranca and song:
                 for otra in self.sesiones:
@@ -216,7 +224,7 @@ class Motor:
                 s.t, s.playing, s.redibujar = s.posicion(ahora), False, True
             dibujo = self.dibujos.get(s.song)
             if dibujo and (s.playing or s.redibujar):
-                vista = np.clip(dibujo.render(s.posicion(ahora)), 0, 1)
+                vista = np.clip(s.pintar(dibujo, s.posicion(ahora)), 0, 1)
                 s.redibujar = False
                 s.enviar_bytes(np.round(vista * 255).astype(np.uint8).tobytes())
         if ahora < self.patron_hasta:
@@ -232,7 +240,7 @@ class Motor:
         for i, d in enumerate(self.config["devices"]):
             ms = d["retardo_ms"] if s.playing else 0
             if ms not in hechos:
-                hechos[ms] = dibujo.render(t - ms / 1000 * s.rate)
+                hechos[ms] = s.pintar(dibujo, t - ms / 1000 * s.rate)
             cuadros.append(hechos[ms] if s.solo in (None, i) else np.zeros((self.layout.n, 3)))
         self._mandar(cuadros)
 

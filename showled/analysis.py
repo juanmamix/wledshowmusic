@@ -13,13 +13,14 @@ from scipy.ndimage import median_filter, uniform_filter1d
 from scipy.signal import find_peaks
 
 from .audio import SIN_VENTANA
-from .score import find_voices
+from .sonidos import detectar
 
 SR = 22050
 HOP = 512
 N_FFT = 2048
 FPS = SR / HOP  # ~43 cuadros de análisis por segundo
 
+MOTOR = 2  # cómo se buscan los sonidos; los análisis sin este dato son del motor 1
 VERSION = 6  # subir cuando cambie el análisis para invalidar la caché
 
 
@@ -95,11 +96,28 @@ def _frame_of(t: np.ndarray | float, n: int) -> np.ndarray:
     return np.clip(np.round(np.asarray(t) * FPS).astype(int), 0, n - 1)
 
 
-def _beat_grid(oenv: np.ndarray, duration: float) -> tuple[float, np.ndarray]:
-    tempo, beats = librosa.beat.beat_track(onset_envelope=oenv, sr=SR, hop_length=HOP,
+def _seguir(oenv: np.ndarray, bpm: float | None = None) -> tuple[float, np.ndarray]:
+    tempo, beats = librosa.beat.beat_track(onset_envelope=oenv, sr=SR, hop_length=HOP, bpm=bpm,
                                            trim=False, units="time")
-    tempo = float(np.atleast_1d(tempo)[0])
-    beats = np.asarray(beats, dtype=float)
+    return float(np.atleast_1d(tempo)[0]), np.asarray(beats, dtype=float)
+
+
+def _desparejo(beats: np.ndarray) -> float:
+    """Cuántos segundos se apartan los pulsos de una marcha pareja, de a 32 (lo típico en el tema)."""
+    x = np.arange(32)
+    w = [np.std(b - np.polyval(np.polyfit(x, b, 1), x))
+         for i in range(0, len(beats) - 31, 16) for b in [beats[i:i + 32]]]
+    return float(np.median(w)) if w else 0.0
+
+
+def _beat_grid(oenv: np.ndarray, duration: float) -> tuple[float, np.ndarray]:
+    tempo, beats = _seguir(oenv)
+    if tempo > 0 and _desparejo(beats) > 0.02:
+        # un tema a 150 a medio tiempo puede leerse como 100: los pulsos quedan a los saltos entre golpe y golpe
+        otros = [_seguir(oenv, tempo * r) for r in (3 / 4, 4 / 3, 2 / 3, 3 / 2)]
+        mejor = min(otros, key=lambda o: _desparejo(o[1]))
+        if _desparejo(mejor[1]) < 0.5 * _desparejo(beats):
+            tempo, beats = mejor
     if tempo <= 0 or beats.size < 8:  # tema sin pulso claro: grilla fija a 100 BPM
         tempo = 100.0
         beats = np.arange(0.0, duration, 0.6)
@@ -277,7 +295,8 @@ def analyze(y: np.ndarray, stems: dict[str, np.ndarray] | None = None, progress=
     duration = len(y) / SR
     if duration < 10:
         raise ValueError("El audio dura menos de 10 segundos.")
-    y = y / (np.abs(y).max() + 1e-9)
+    tope = np.abs(y).max() + 1e-9
+    y = y / tope
     progress("Separando percusión y armonía")
     S = np.abs(librosa.stft(y, n_fft=N_FFT, hop_length=HOP))
     H, P = librosa.decompose.hpss(S, margin=1.0)
@@ -351,11 +370,16 @@ def analyze(y: np.ndarray, stems: dict[str, np.ndarray] | None = None, progress=
     high = (freqs >= 3000) & (freqs < 9000)
     logh = np.log1p(30.0 * H[high])
     high_flux = np.maximum(0.0, np.diff(logh, axis=1, prepend=logh[:, :1])).mean(axis=0)
-    voices = find_voices(H, high_flux, SR, HOP, [float(b) for b in beats], duration)
+    flux = high_flux / (np.percentile(high_flux, 99) + 1e-9)
+    peaks, _ = find_peaks(flux, height=0.75, distance=int(1.2 * SR / HOP), prominence=0.4)
+    slots, labels = detectar(H, S, beats, duration, SR, HOP)
+    voices = {"slots": slots, "labels": labels,
+              "highs": [[round(float(p * HOP / SR), 3), round(float(min(1, flux[p])), 3)] for p in peaks]}
 
     smooth = lambda c: [round(float(v), 3) for v in uniform_filter1d(c, 3)]
     return {
         "version": VERSION,
+        "motor": MOTOR,
         "duration": round(duration, 3),
         "tempo": round(float(tempo), 1),
         "stems": bool(stems),
