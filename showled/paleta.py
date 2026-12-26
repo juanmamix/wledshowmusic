@@ -73,7 +73,7 @@ def colores(principal: str, tipo: str = "acento") -> dict:
         partes = [A, BLANCO, claro(P, .6), P, V, claro(P, .35), claro(V, .35), claro(A, .3), M]
     else:
         raise ValueError("Paleta desconocida")
-    return {"partes": partes, "principal": P, "fondo": tuple(.5 * v for v in P)}
+    return {"partes": partes, "principal": P, "segundo": V, "fondo": tuple(.5 * v for v in P)}
 
 
 def sugerir(principal: str) -> list[dict]:

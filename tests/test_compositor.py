@@ -10,7 +10,7 @@ from showled import efectos, show
 from showled.compositor import Compositor
 from showled.config import DEFAULT_CONFIG
 from showled.layout import Layout
-from showled.score import PARTS, ScoreRenderer
+from showled.score import PARTS
 from showled.senales import Senales
 
 CAPA = Layout(DEFAULT_CONFIG["devices"])
@@ -89,9 +89,10 @@ class Capas(unittest.TestCase):
 
     def test_lo_que_se_edita_se_ve(self):
         t = np.arange(55, 75, 0.09)
-        base = cuadros(Compositor(CANCION, CAPA), t)
+        sin = Compositor(CANCION, CAPA)
+        base = cuadros(sin, t)
         for i in (0, 1, 3, 4):
-            if i >= 3 and i not in ScoreRenderer(CANCION, CAPA).suena:
+            if i >= 3 and i not in {sin.suena_en(x)[0] for x in t}:
                 continue
             for cambio in ({"encendida": False}, {"color": "#00ff00"}, {"efecto": "eco"}, {"intensidad": 0.2}, {"tamano": "suave"}):
                 f = cuadros(Compositor({**CANCION, "partes_nuevo": {str(i): cambio}}, CAPA), t)

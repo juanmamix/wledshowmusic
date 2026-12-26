@@ -114,6 +114,8 @@ def _hasta(c, largo: float, borde: str):
     """Prende desde 0 hasta `largo`."""
     if largo <= 0.005:
         return np.zeros(len(c))
+    if largo >= 0.999:
+        return np.ones(len(c)) if borde != "cola" else np.clip(c, 0, 1) ** 1.2
     if borde == "cola":  # el frente es lo más fuerte
         return np.where(c <= largo, np.clip(c / largo, 0, 1) ** 1.2, np.clip(1 - (c - largo) / 0.04, 0, 1))
     b = 0.03 if borde == "neto" else 0.14
@@ -326,8 +328,8 @@ DE_FABRICA = {
     # graves y wubs: siguen al sonido
     "respiracion": _efecto("Respiración", "wubs", _c("espejo", "sigue", ancho=0.72)),
     "boca": _efecto("Boca", "wubs",
-                    _c("horizontal", "sigue", desde="medio", lados="arriba_abajo", ancho=0.95),
-                    _c("vertical", "sigue", desde="medio", lados="costados", ancho=0.05, mueve={"ancho": {"con": "propio", "cuanto": 0.6}}, fuerza=0.8)),
+                    _c("horizontal", "sigue", desde="medio", lados="arriba_abajo", ancho=0.8),
+                    _c("vertical", "sigue", desde="medio", lados="costados", ancho=0.05, mueve={"ancho": {"con": "propio", "cuanto": 0.45}}, fuerza=0.8)),
     "sube_baja": _efecto("Sube y baja", "wubs", _c("vertical", "vaiven", ancho=0.4, pulsos=4, mueve={"ancho": {"con": "propio", "cuanto": 0.2}})),
     "pendulo": _efecto("Péndulo", "wubs", _c("cruza", "vaiven", ancho=0.36, pulsos=4, estela=0.5, mueve={"ancho": {"con": "propio", "cuanto": 0.15}})),
     "mitades": _efecto("Mitades", "wubs", _c("horizontal", "salta", ancho=0.5, pulsos=1, color="dos", mueve={"fuerza": {"con": "propio", "cuanto": 0.3}}, fuerza=0.7)),
