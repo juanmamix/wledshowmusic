@@ -1,7 +1,7 @@
 # Show de luces 3: de reaccionar a componer
 
-Estado: **propuesta, sin aprobar** (26 de diciembre de 2026). Juan pidió pensarlo como un software profesional de animaciones
-audiorítmicas, "incluso si tenés que cambiar gran parte de todo". Si se aprueba, reemplaza a `2026-12-26-taller-de-efectos-design.md`;
+Estado: **aprobado por Juan el 26 de diciembre de 2026.** Vio el video de la etapa 0 y pidió seguir con la 1. Juan pidió pensarlo como un software profesional de animaciones
+audiorítmicas, "incluso si tenés que cambiar gran parte de todo". Reemplaza a `2026-12-26-taller-de-efectos-design.md`;
 los quince efectos y el taller quedan adentro.
 
 ## 1. La idea
