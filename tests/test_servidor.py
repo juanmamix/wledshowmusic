@@ -5,11 +5,14 @@ import tempfile
 import unittest
 import warnings
 from pathlib import Path
+from unittest import mock
 
+import numpy as np
 from aiohttp import FormData, web
 from aiohttp.test_utils import TestClient, TestServer
 from apoyo import tema_corto
 
+from showled import analysis, stems
 from showled.proyectos import Proyectos
 from showled.server import make_app
 
@@ -54,7 +57,10 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         with open(archivo, "rb") as h:
             f.add_field("file", h.read(), filename=archivo.name)
         job = (await self.pedir("POST", "/api/upload", data=f))["job"]
-        while not (e := await self.pedir("GET", f"/api/jobs/{job}"))["listo"]:
+        return await self.esperar({"job": job})
+
+    async def esperar(self, trabajo):
+        while not (e := await self.pedir("GET", f"/api/jobs/{trabajo['job']}"))["listo"]:
             await asyncio.sleep(0.1)
         return e
 
@@ -98,6 +104,38 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         await self.pedir("POST", r + "/borrar")
         self.assertEqual([s["id"] for s in (await self.pedir("GET", "/api/state"))["songs"]], [copia])
         await self.pedir("GET", r, espera=400)
+
+    async def test_volver_a_analizar_y_pistas(self):
+        await self.abrir()
+        r = f"/api/songs/{self.id}"
+        c = await self.pedir("GET", r)
+        self.assertEqual((c["motor"], c["otro"], c["pistas_audio"]), (analysis.MOTOR, False, []))
+        await self.pedir("POST", r + "/alternar", espera=400)
+        await self.pedir("GET", f"/media/{self.id}?pista=voz", espera=400)
+        self.assertIn("ya está analizada", (await self.esperar(await self.pedir("POST", r + "/reanalizar")))["error"])
+
+        # como si fuera un proyecto de antes del motor nuevo
+        carpeta = self.app["motor"].proyectos.carpeta(self.id)
+        viejo = json.loads((carpeta / "analisis.json").read_text(encoding="utf-8"))
+        del viejo["motor"]
+        (carpeta / "analisis.json").write_text(json.dumps(viejo), encoding="utf-8")
+        self.assertEqual((await self.pedir("GET", r))["motor"], 1)
+
+        def separar(path, ffmpeg, progress=None, guardar=None):
+            x = np.zeros((2, 44100), dtype="float32")
+            stems._guardar({k: x for k in ("bateria", "bajo", "voz", "resto")}, 44100, guardar)
+            y = analysis.decode(path, ffmpeg)
+            return {"drums": y, "bass": y * 0.1, "vocals": y * 0.1, "other": y * 0.1}
+
+        with mock.patch.object(stems, "available", return_value=True), mock.patch.object(stems, "separate", side_effect=separar):
+            self.assertEqual((await self.esperar(await self.pedir("POST", r + "/reanalizar")))["id"], self.id)
+        c = await self.pedir("GET", r)
+        self.assertEqual((c["motor"], c["otro"], c["stems"], len(c["pistas_audio"])), (analysis.MOTOR, True, True, 5))
+        async with self.c.get(f"/media/{self.id}?pista=voz", headers={"Range": "bytes=0-3"}) as x:
+            self.assertEqual((x.status, await x.read(), x.headers["Content-Type"]), (206, b"fLaC", "audio/flac"))
+        await self.pedir("POST", r + "/alternar")
+        c = await self.pedir("GET", r)
+        self.assertEqual((c["motor"], c["otro"], c["stems"]), (1, True, False))
 
     async def test_secciones(self):
         await self.abrir()

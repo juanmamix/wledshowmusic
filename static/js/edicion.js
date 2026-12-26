@@ -16,6 +16,8 @@ export class Edicion extends EventTarget {
     this.#clave = clave; this.#cuando = ahora; this.#adelante = [];
     this.#poner(nueva);
   }
+  /** El proyecto cambió por otro lado (otro análisis): lo que se podía deshacer ya no corresponde. */
+  reiniciar(e) { this.e = e; this.#atras = []; this.#adelante = []; this.#clave = null; this.#decir('guardado'); }
   get puedeDeshacer() { return this.#atras.length > 0; }
   get puedeRehacer() { return this.#adelante.length > 0; }
   deshacer() { this.#mover(this.#atras, this.#adelante); }

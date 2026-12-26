@@ -7,7 +7,7 @@ const FORMATOS = '.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac,.mp4,.webm,.mkv';
 export async function inicio(estado) {
   let vivo = true;
   const lista = h('ul', { class: 'proyectos' }), trabajos = h('div', { class: 'cargar' });
-  const separar = h('input', { type: 'checkbox' });
+  const separar = h('input', { type: 'checkbox', checked: estado.demucs });
   const link = h('input', { type: 'url', class: 'crece', placeholder: 'Link de YouTube', 'aria-label': 'Link de YouTube' });
   const archivo = h('input', { type: 'file', accept: FORMATOS, multiple: true,
     onchange: () => { subir([...archivo.files]); archivo.value = ''; } });
@@ -90,7 +90,7 @@ export async function inicio(estado) {
     h('section', { class: 'cargar' },
       h('label', { class: 'soltar' }, h('span', {}, 'Arrastrá una canción o elegila de tu PC', h('small', {}, 'MP3, WAV, FLAC, M4A, OGG o un video')), archivo),
       h('form', { class: 'fila', onsubmit: youtube }, link, h('button', {}, 'Bajar y armar el show')),
-      estado.demucs && h('label', { class: 'fila suave' }, separar, 'Separar los instrumentos antes de analizar. Es más preciso y tarda más.'),
+      estado.demucs && h('label', { class: 'fila suave' }, separar, 'Separar los instrumentos: encuentra mejor los golpes y te deja oír cada pista. Suma alrededor de medio minuto.'),
       trabajos),
     h('section', {}, h('h2', { style: 'font-size:24px' }, 'Proyectos'), lista),
     h('div', {}, h('button', { class: 'plano', onclick: async () => { await api('cerrar', {}).catch(() => {}); estado.apagar(); } }, 'Cerrar la app')));

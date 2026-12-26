@@ -19,14 +19,15 @@ export function panelTiras(dialogo, estado) {
   const bCalibrar = h('button', { class: 'principal', onclick: () => calibrando() ? parar() : empezar() });
   const cuales = h('div', { class: 'fila', role: 'radiogroup', 'aria-label': 'Qué tira probar' });
   function empezar() {
-    antes = { song: r.song, t: r.t, tiras: r.tiras, cuadro: r.cuadro, solo: null, vel: r.audio.playbackRate };
+    antes = { song: r.song, t: r.t, tiras: r.tiras, cuadro: r.cuadro, solo: null, parte: r.parte, callar: r.callar, pista: r.pista, vel: r.audio.playbackRate };
+    r.parte = r.callar = null;
     r.cargar('calibrar', 0, true); r.audio.playbackRate = 1; r.poner({ tiras: true });
     r.tocar(); pintarCalibrar();
   }
   function parar() {
     if (!calibrando()) return;
-    const { song, t, vel, ...resto } = antes;
-    r.cargar(song, t); r.audio.playbackRate = vel; r.poner(resto);
+    const { song, t, vel, pista, ...resto } = antes;
+    r.cargar(song, t, false, pista); r.audio.playbackRate = vel; r.poner(resto);
     pintarCalibrar();
   }
   function pintarCalibrar() { bCalibrar.textContent = calibrando() ? 'Terminar' : 'Empezar'; }

@@ -35,9 +35,9 @@ def pistas(dibujo) -> list[dict]:
     for i, clase in GOLPES.items():
         out[i]["perdidas"] = dibujo.perdidas.get(clase, 0)
         out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
-    viejo = dibujo.song.get("motor", 1) < 2
+    con_letra = set(dibujo.part_of.values()) | set(dibujo.suena)
     for i in VOCES:
-        out[i].update(tramos=[], usada=i in dibujo.suena or viejo and i < 7)
+        out[i].update(tramos=[], usada=i in con_letra)
     fines = [*dibujo.slots[1:], dibujo.song["duration"]]
     for inicio, fin, parte in zip(dibujo.slots, fines, dibujo.suena):
         if parte < 0:

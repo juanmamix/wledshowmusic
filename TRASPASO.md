@@ -12,9 +12,15 @@ Leer primero este archivo, después `docs/superpowers/specs/2026-12-25-interfaz-
 - **Falta probar con Juan:** la edición en las tiras y la calibración del retardo.
 - **YouTube:** el 25 de diciembre pidió iniciar sesión para comprobar que no es un robot. No esquivar ese control;
   la app lo explica y ofrece cargar el archivo.
-- **Demucs:** la opción está en la página, sin probar.
+- **Aislar y motor nuevo: hechos** (plan `docs/superpowers/plans/2026-12-25-aislar-y-motor-nuevo.md`). Probados en Chrome con
+  tiras simuladas y cinco canciones de Juan, **no en las tiras reales**. Los proyectos viejos no cambian hasta que toque "Volver a analizar".
+- **Demucs:** anda (placa RTX 3070 Ti, 10 a 15 s por canción). Sirve para el pulso, los golpes y escuchar pistas. No sirve para
+  encontrar los sonidos: se midió y repetía peor que la mezcla.
 
 ## Próximo paso
+Aprobado por Juan, en este orden: **taller de efectos** (unas 15 figuras nuevas, grandes y claras, y una sección para crear
+propias con un sonido en repetición) y **espectro con parecidos** (marcar un sonido, buscar parecidos y sugerir efectos).
+
 1. **Recordarle a Juan** que señale en qué parte de Gunslinger pasa esto, y no corregirlo antes de hablarlo:
    - se superponen efectos y, con el rebote en la pared, casi no se notan;
    - un efecto cambia de golpe a otro que dura menos de un segundo y vuelve el anterior.

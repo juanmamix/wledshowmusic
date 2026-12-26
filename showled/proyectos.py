@@ -92,8 +92,8 @@ def _insistir(accion):
 
 def _mismo_uno(antes: dict, nuevo: dict) -> int:
     """El corrimiento del compás que deja el "1" donde estaba, si se había corregido a mano."""
-    if not antes["compas"]:
-        return 0
+    if not antes["compas"] or abs(antes["tempo"] / nuevo["tempo"] - 1) > 0.03:
+        return 0  # si cambió el tempo, los compases son otros
     k = (antes["downbeat"] + antes["compas"]) % 4
     beats = np.asarray(nuevo["beats"])
     votos = [(int(np.abs(beats - t).argmin()) - nuevo["downbeat"]) % 4 for t in antes["beats"][k::4]]
@@ -287,11 +287,13 @@ class Proyectos:
     def reanalizar(self, id: str, progreso=lambda m: None) -> None:
         """Analiza con el motor de ahora. Lo anterior queda guardado: ver `alternar`."""
         d, datos = self._uno(id)
+        if "otro" in datos or self.cargar(id).get("motor", 1) >= analysis.MOTOR:
+            raise ValueError("Esta canción ya está analizada con el motor nuevo.")
         nuevo = self._analizar(d, {**datos, "stems": separador.available()}, progreso)  # sin candado: tarda
         with self.candado:
             antes = self.cargar(id)
             d, datos = self._uno(id)
-            anterior = {k: datos.get(k) for k in DEL_ANALISIS}
+            anterior = {k: datos[k] for k in DEL_ANALISIS if k in datos}
             datos.update(stems=nuevo["stems"], reparto_manual=None, compas=_mismo_uno(antes, nuevo))
             self._repartir(datos, nuevo)
             tocadas = {int(k) for k in datos.get("partes") or {}} & set(VOCES)
@@ -309,8 +311,8 @@ class Proyectos:
             d, datos = self._uno(id)
             if "otro" not in datos or not (d / OTRO).exists():
                 raise ValueError("Este proyecto tiene un solo análisis.")
-            actual = {k: datos.get(k) for k in DEL_ANALISIS}
-            datos.update({k: v for k, v in datos["otro"].items()}, otro=actual, editado=time.time())
+            actual = {k: datos.pop(k) for k in DEL_ANALISIS if k in datos}
+            datos.update({**datos["otro"], "otro": actual, "editado": time.time()})
             paso = d / "analisis-paso.json"
             _insistir(lambda: (d / OTRO).replace(paso))
             _insistir(lambda: (d / "analisis.json").replace(d / OTRO))

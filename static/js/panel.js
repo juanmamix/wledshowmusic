@@ -2,7 +2,7 @@
 import { api } from './conexion.js';
 import { CLASES } from './correcciones.js';
 import { desempacar, empacar } from './dibujo.js';
-import { NOMBRES, nombreParte } from './linea.js';
+import { NOMBRES, nombreParte, orden } from './linea.js';
 import { avisar, h, hora, segundos } from './util.js';
 
 const PRINCIPALES = [['#8a2be2', 'Violeta'], ['#1f4bff', 'Azul'], ['#00b4ff', 'Celeste'], ['#e01cc8', 'Magenta'], ['#ff1a2e', 'Rojo'], ['#ff5a0a', 'Naranja'], ['#00d060', 'Verde'], ['#ffffff', 'Blanco']];
@@ -10,7 +10,7 @@ const EFECTOS = { fijo: 'Quieto', crece: 'Crece desde abajo', gira: 'Gira', parp
 const opciones = (lista, elegido) => lista.map(([v, n]) => h('option', { value: v, selected: v === elegido }, n));
 const muestra = c => h('i', { class: 'muestra', style: `background:${c}` });
 
-/** x: {ed, c(), estado, r, escenario, elegir(que), elegido(), secciones(), repetir(tramo), corregir(parte|null), corrigiendo()} */
+/** x: {ed, c(), estado, r, escenario, elegir(que), elegido(), secciones(), repetir(tramo), corregir(parte|null), corrigiendo(), solo: {parte, oye, estado, poner(parte|null), oir(que)}, analisis: {estado, rehacer(), alternar()}} */
 export class Panel {
   constructor(x) { this.x = x; this.nodo = h('aside', { class: 'panel', 'aria-label': 'Edición' }); }
   mostrar() {
@@ -62,13 +62,17 @@ export class Panel {
     const rapidos = h('div', { class: 'muestras' }, PRINCIPALES.map(([v, n]) => h('button', { class: 'redondo', style: `background:${v}`, title: n, 'aria-label': n, onclick: () => { principal.value = v; pintar(v); } })));
     const sugeridas = h('div', { class: 'opciones' }), sonidos = h('div', { class: 'opciones' }), notas = h('div', { class: 'opciones' });
     const originales = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { e.paleta = null; sinColores(e); }) }, 'Volver a los colores de antes');
-    const repartir = h('button', { class: 'plano', title: 'Vuelve a elegir qué sonidos son A, B, C y D según las secciones de ahora', onclick: async () => {
+    const repartir = h('button', { class: 'plano', title: 'Vuelve a elegir qué sonido lleva cada letra según las secciones de ahora', onclick: async () => {
       try {
         const { reparto } = await api(`songs/${ed.id}/reparto`), antes = JSON.stringify(ed.e.reparto_manual);
         ed.cambiar(e => { e.reparto_manual = reparto; });
         avisar(JSON.stringify(reparto) === antes ? 'El reparto ya era ese.' : 'Listo. Si no te gusta, deshacelo con Ctrl+Z.');
       } catch (e) { avisar(e.message); }
-    } }, 'Repartir de nuevo los sonidos A a D');
+    } }, 'Repartir de nuevo los sonidos');
+    const { analisis } = this.x;
+    const cual = h('p', { class: 'nota' }), trabajando = h('div', { class: 'fila suave', role: 'status' }, h('span', { class: 'girando' }), h('span'));
+    const bAnalisis = h('button', { onclick: () => c().otro ? analisis.alternar() : analisis.rehacer() });
+    const cAnalisis = h('section', {}, h('h3', {}, 'Análisis'), cual, bAnalisis, trabajando);
     const corrido = h('span', { class: 'suave' });
     const medio = h('input', { type: 'checkbox', onchange: () => ed.cambiar(e => { e.medio_tiempo = medio.checked; }) });
     // una paleta nueva manda sobre los colores puestos a mano; se puede deshacer
@@ -91,8 +95,14 @@ export class Panel {
       if (ed.e.paleta && document.activeElement !== principal) principal.value = ed.e.paleta.principal;
       sugerir();
       originales.hidden = !ed.e.paleta && !Object.values(ed.e.partes).some(p => p.color);
-      if (!sonidos.contains(document.activeElement) || sonidos.childElementCount === 0) sonidos.replaceChildren(...d.pistas.map((p, i) => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'parte', parte: i }) },
+      if (!sonidos.contains(document.activeElement) || sonidos.childElementCount === 0) sonidos.replaceChildren(...orden(d.pistas).map(i => [i, d.pistas[i]]).map(([i, p]) => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'parte', parte: i }) },
         muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
+      const nuevo = d.motor > 1;
+      cAnalisis.hidden = nuevo && !d.otro;
+      cual.textContent = d.otro ? (nuevo ? 'Estás usando el análisis nuevo.' : 'Estás usando el análisis anterior.') + ' Cada uno guarda sus letras, sus colores por sonido y su compás.'
+        : 'Hay un motor nuevo: los sonidos ya no cambian por un instante y sigue mejor el pulso. Se conserva lo que corregiste, y podés volver al análisis de ahora.';
+      bAnalisis.textContent = !d.otro ? 'Volver a analizar' : nuevo ? 'Usar el análisis anterior' : 'Usar el análisis nuevo';
+      bAnalisis.disabled = !!analisis.estado; trabajando.hidden = !analisis.estado; trabajando.lastChild.textContent = analisis.estado;
       corrido.textContent = ed.e.compas ? `Corrido ${ed.e.compas} de 4` : 'Como lo detectó';
       medio.checked = ed.e.medio_tiempo ?? d.medio_tiempo;
       notas.replaceChildren(...ed.e.notas.toSorted((a, b) => a.desde - b.desde).map(n => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'nota', id: n.id }) },
@@ -105,6 +115,7 @@ export class Panel {
       h('section', {}, h('h3', {}, 'Compás'), h('p', { class: 'nota' }, 'Si el bombo y el redoble del drop caen corridos, movelo hasta que coincidan.'),
         h('div', { class: 'fila' }, h('button', { onclick: () => ed.cambiar(e => { e.compas = (e.compas + 1) % 4; }) }, 'Mover un pulso'), corrido),
         h('label', { class: 'fila' }, medio, 'Medio tiempo, como en dubstep')),
+      cAnalisis,
     ];
   }
 
@@ -112,6 +123,10 @@ export class Panel {
   parte(i) {
     const { ed, c, estado, escenario, corregir, corrigiendo } = this.x, k = String(i), clase = CLASES[i];
     const cambiar = (clave, v, junto) => ed.cambiar(e => { (e.partes[k] ||= {})[clave] = v; }, junto && clave + k);
+    const { solo } = this.x;
+    const bSolo = h('button', { title: 'Tecla S', onclick: () => solo.poner(solo.parte === null ? i : null) }, 'Solo');
+    const oye = h('select', { 'aria-label': 'Qué se oye', onchange: () => solo.oir(oye.value) }), cOye = h('label', { class: 'fila', style: 'flex-wrap:nowrap; white-space:nowrap; min-width:0' }, 'Se oye', oye);
+    const separando = h('div', { class: 'fila suave', role: 'status' }, h('span', { class: 'girando' }), h('span'));
     const encendida = h('input', { type: 'checkbox', onchange: () => cambiar('encendida', encendida.checked) });
     const color = h('input', { type: 'color', 'aria-label': 'Color', oninput: () => cambiar('color', color.value, true) });
     const paleta = h('button', { class: 'plano', onclick: () => cambiar('color', null) }, 'Usar el de la paleta');
@@ -123,13 +138,16 @@ export class Panel {
     const ayuda = h('p', { class: 'nota' }, clase ? 'En la fila marcada: un clic agrega un golpe o saca el que ya está; arrastrarlo lo mueve. Se pegan al cuarto de pulso, salvo con Alt.'
       : 'En la fila marcada, arrastrá en un hueco para que ahí suene este sonido, o sobre un tramo para borrarlo.');
     const perdidas = h('p', { class: 'nota' });
-    const detectado = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { if (clase) delete e.golpes[clase]; else e.sonidos = []; }) }, clase ? 'Volver a los golpes detectados' : 'Volver a lo detectado en los sonidos A a D');
+    const detectado = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { if (clase) delete e.golpes[clase]; else e.sonidos = []; }) }, clase ? 'Volver a los golpes detectados' : 'Volver a lo detectado en todos los sonidos');
     const donde = h('select', { onchange: () => cambiar('donde', donde.value) }, opciones(Object.entries(estado.donde)));
     const cDonde = h('label', { class: 'campo' }, 'Dónde', donde);
     const intensidad = h('input', { type: 'range', min: '0', max: '150', step: '5', oninput: () => { cambiar('intensidad', intensidad.value / 100, true); cuanto.textContent = intensidad.value + ' %'; } }), cuanto = h('output');
     const volver = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { delete e.partes[k]; }) }, 'Volver a lo automático');
     this.refrescar = () => {
       const p = c().pistas[i], e = ed.e.partes[k] || {}, activo = document.activeElement;
+      bSolo.setAttribute('aria-pressed', solo.parte === i); cOye.hidden = solo.parte !== i;
+      if (activo !== oye) oye.replaceChildren(...opciones(solo.opciones(i), solo.oye));
+      separando.hidden = !solo.estado || solo.parte !== i; separando.lastChild.textContent = solo.estado;
       encendida.checked = e.encendida !== false;
       if (activo !== color) color.value = e.color || p.color;
       figura.value = e.figura || p.figura; donde.value = e.donde || p.donde;
@@ -147,6 +165,7 @@ export class Panel {
       volver.hidden = !ed.e.partes[k] || !Object.keys(ed.e.partes[k]).length;
     };
     return [h('section', {}, h('h3', {}, nombreParte(c().pistas[i])),
+      h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, bSolo, cOye), separando,
       h('label', { class: 'fila' }, encendida, 'Encendido'),
       cColor,
       h('label', { class: 'campo' }, 'Figura', figura), cDibujo, cDonde,
@@ -200,7 +219,7 @@ export class Panel {
       return [x, h('label', { class: 'campo' }, texto, x)];
     };
     const [desde, cDesde] = tiempo('desde', 'Desde'), [hasta, cHasta] = tiempo('hasta', 'Hasta');
-    const sonido = h('select', { onchange: () => cambiar('parte', sonido.value === '' ? null : Number(sonido.value)) }, opciones([['', 'Otro, o no sé'], ...c().pistas.map((p, i) => [String(i), nombreParte(p)])]));
+    const sonido = h('select', { onchange: () => cambiar('parte', sonido.value === '' ? null : Number(sonido.value)) }, opciones([['', 'Otro, o no sé'], ...orden(c().pistas, buscar().parte).map(i => [String(i), nombreParte(c().pistas[i])])]));
     const texto = h('textarea', { rows: '4', maxlength: '2000', placeholder: 'Por ejemplo: es un láser que sube. Haría una línea violeta que trepa por los costados y explota en blanco.', oninput: () => cambiar('texto', texto.value, true) });
     const mostrar = h('input', { type: 'checkbox', onchange: () => cambiar('mostrar', mostrar.checked) });
     const cMostrar = h('label', { class: 'fila' }, mostrar, 'Mostrar el dibujo en el show');

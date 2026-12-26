@@ -14,7 +14,7 @@ export function corregirGolpe(e, parte, golpes, viejo, t) {
   if (!c.agregados.length && !c.borrados.length) delete e.golpes[CLASES[parte]];
 }
 
-/** parte: 3 a 6, o null para dejar solo el fondo. Recorta lo que hubiera antes en ese tramo. */
+/** parte: un sonido (A a E), o null para dejar solo el fondo. Recorta lo que hubiera antes en ese tramo. */
 export function corregirTramo(e, desde, hasta, parte) {
   const out = [];
   for (const s of e.sonidos) {

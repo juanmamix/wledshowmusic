@@ -4,6 +4,8 @@ import { canal } from './conexion.js';
 class Reproductor extends EventTarget {
   audio = new Audio();
   song = null; tiras = true; cuadro = false; solo = null;
+  parte = null; pista = null; // el sonido aislado y la pista que se oye (null: la canción entera)
+  callar = null; // callar(t) dice si en ese momento va en silencio
   #inicio = 0; // posición pedida antes de que el audio esté listo
 
   constructor() {
@@ -14,7 +16,7 @@ class Reproductor extends EventTarget {
     for (const e of ['play', 'pause', 'seeked', 'ratechange', 'ended', 'loadedmetadata'])
       a.addEventListener(e, () => { this.avisar(); this.dispatchEvent(new Event('cambio')); });
     a.addEventListener('error', () => { if (this.song) this.dispatchEvent(new Event('error')); });
-    setInterval(() => { if (this.sonando) this.avisar(); }, 100);
+    setInterval(() => { this.silenciar(); if (this.sonando) this.avisar(); }, 100);
     canal.addEventListener('conectado', () => this.avisar());
     canal.addEventListener('pausar', () => this.pausar());
     canal.addEventListener('caido', () => this.pausar());
@@ -22,13 +24,25 @@ class Reproductor extends EventTarget {
   get sonando() { return !this.audio.paused && !this.audio.ended; }
   get t() { return this.#inicio || this.audio.currentTime; }
 
-  cargar(song, t = 0, repetir = false) {
+  cargar(song, t = 0, repetir = false, pista = null) {
     this.audio.pause();
-    this.song = song; this.#inicio = t;
+    this.song = song; this.pista = pista; this.#inicio = t;
     this.audio.loop = repetir;
-    if (song) this.audio.src = '/media/' + song; else this.audio.removeAttribute('src');
+    if (song) this.audio.src = '/media/' + song + (pista ? '?pista=' + pista : ''); else this.audio.removeAttribute('src');
     this.audio.load();
     this.avisar();
+  }
+  /** Cambia lo que se oye sin moverse de lugar. */
+  oir(pista) {
+    if (pista === this.pista) return;
+    const { t, sonando, song } = this, { playbackRate, loop } = this.audio;
+    this.cargar(song, t, loop, pista);
+    this.audio.playbackRate = playbackRate;
+    if (sonando) this.tocar();
+  }
+  silenciar() {
+    const m = !!this.callar?.(this.t);
+    if (this.audio.muted !== m) this.audio.muted = m;
   }
   async tocar() {
     try { await this.audio.play(); } catch (e) { if (e.name !== 'AbortError') this.dispatchEvent(new Event('error')); }
@@ -45,7 +59,7 @@ class Reproductor extends EventTarget {
   /** Le cuenta al servidor qué suena y en qué punto. */
   avisar() {
     canal.mandar({ song: this.song, t: this.t, playing: this.sonando && !this.audio.seeking, rate: this.audio.playbackRate,
-      tiras: this.tiras, cuadro: this.cuadro, solo: this.solo });
+      tiras: this.tiras, cuadro: this.cuadro, solo: this.solo, parte: this.parte });
   }
 }
 export const reproductor = new Reproductor();

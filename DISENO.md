@@ -29,8 +29,9 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 3. **Show** (`render.py`): `render(t)` sin estado, así pausar y saltar funciona siempre.
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
-6. **Edición** (`edicion.py`, `paleta.py`, `notas.py`): lo corregido a mano se guarda aparte del análisis, en `proyecto.json`.
-7. **Proyectos** (`proyectos.py`): una carpeta por canción. Diseño completo en `docs/superpowers/specs/`.
+6. **Sonidos** (`sonidos.py`): agrupa por timbre cada medio pulso de la mezcla; cambiar cuesta y los compases parecidos deciden juntos.
+7. **Edición** (`edicion.py`, `paleta.py`, `notas.py`): lo corregido a mano se guarda aparte del análisis, en `proyecto.json`.
+8. **Proyectos** (`proyectos.py`): una carpeta por canción. Diseño completo en `docs/superpowers/specs/`.
 
 ## Puntos de diseño a respetar
 - Cada tira es un rectángulo, no una línea: efectos desde abajo al centro, costados, vueltas.

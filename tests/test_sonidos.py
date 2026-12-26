@@ -172,6 +172,13 @@ class VolverAAnalizar(unittest.TestCase):
         self.p.alternar(self.ID)
         self.assertEqual(self.p.cargar(self.ID), c)
 
+    def test_ida_y_vuelta_sin_ediciones(self):
+        antes = self.p.cargar(self.ID)
+        self.rehacer(nuevo())
+        self.assertEqual(self.p.cargar(self.ID)["edicion"], {**antes["edicion"], "reparto_manual": None})
+        self.p.alternar(self.ID)
+        self.assertEqual({**self.p.cargar(self.ID), "otro": False}, antes)
+
     def test_las_letras_editadas_siguen_a_su_sonido(self):
         viejo = ScoreRenderer(self.p.cargar(self.ID), CAPA)
         self.p.guardar_edicion(self.ID, {"partes": {"4": {"color": "#ff00ff"}}})

@@ -1,12 +1,12 @@
 // Vista de un proyecto: escenario, panel de edición, transporte y línea de tiempo.
-import { api, canal } from './conexion.js';
+import { api, canal, seguir } from './conexion.js';
 import { corregirGolpe, corregirTramo, verGolpe, verTramo } from './correcciones.js';
 import { Edicion } from './edicion.js';
 import { Escenario } from './lienzo.js';
-import { Linea, NOMBRES } from './linea.js';
+import { Linea, NOMBRES, nombreParte } from './linea.js';
 import { Panel } from './panel.js';
 import { reproductor as r } from './reproductor.js';
-import { h, hora } from './util.js';
+import { avisar, h, hora } from './util.js';
 
 const guardado = (k, d) => Number(localStorage.getItem(k) ?? d);
 
@@ -24,7 +24,72 @@ export async function proyecto(id, estado) {
   };
   const tramo = t => { const s = secciones(), x = s.findLast(y => y.start <= t) || s[0]; return { start: x.start, end: x.end, nombre: NOMBRES[x.type].toLowerCase() }; };
   const saltar = t => { if (repetir && (t < repetir.start || t >= repetir.end)) { repetir = repetir.nota ? null : tramo(t); pintar(); } r.ir(t); };
-  const elegir = que => { elegido = que; corrige = null; panel.mostrar(); linea.dibujar(); };
+  const elegir = que => {
+    elegido = que; corrige = null;
+    if (solo.parte !== null && que.tipo === 'parte') solo.poner(que.parte); // el solo sigue al sonido que estás mirando
+    panel.mostrar(); linea.dibujar();
+  };
+
+  // ---------- solo: las luces de un sonido, y qué se oye ----------
+  const LARGA = 15 * 60; // más larga que esto, el servidor no guarda las pistas
+  const PISTAS = { bateria: 'La batería', bajo: 'El bajo', voz: 'La voz', resto: 'El resto' };
+  let separando = false;
+  const solo = {
+    parte: null, oye: 'suyo', estado: '',
+    opciones(i) {
+      const golpe = i < 3 || i === 7;
+      return [['suyo', golpe ? (i < 3 ? 'La batería sola' : 'La música sin batería') : 'Solo este sonido'], ['todo', 'La canción entera'],
+        ...(c.pistas_audio.length ? Object.entries(PISTAS).filter(([k]) => i >= 3 || k !== 'bateria') : [])];
+    },
+    poner(parte) { this.parte = parte; if (parte < 3 && this.oye === 'bateria') this.oye = 'suyo'; this.aplicar(); this.pedir(); },
+    oir(que) { this.oye = que; this.aplicar(); this.pedir(); },
+    aplicar() {
+      const p = c.pistas[this.parte], quiere = !p || this.oye === 'todo' ? null : this.oye === 'suyo' ? p.pista : this.oye;
+      // fuera de sus tramos se calla, salvo mientras corregís: ahí hace falta oír lo que falta marcar
+      r.callar = p?.tramos && this.oye === 'suyo' ? t => corrige === null && !c.pistas[this.parte]?.tramos.some(([a, b]) => a <= t && t < b) : null;
+      r.oir(c.pistas_audio.includes(quiere) ? quiere : null);
+      r.silenciar(); r.poner({ parte: this.parte });
+      pintar(); panel.refrescar(); linea.dibujar();
+    },
+    /** Si hace falta una pista que todavía no está, la separa y sigue. */
+    async pedir() {
+      const falta = this.parte !== null && this.oye !== 'todo' && !c.pistas_audio.length;
+      if (!falta || separando || !estado.demucs || c.duration > LARGA) return;
+      separando = true;
+      try {
+        await seguir(await api(`songs/${id}/separar`, {}), s => { this.estado = s; if (vivo) panel.refrescar(); });
+        if (vivo) c.pistas_audio = (await api('songs/' + id)).pistas_audio;
+      } catch (e) { avisar(e.message); }
+      separando = false; this.estado = '';
+      if (vivo) this.aplicar();
+    },
+  };
+
+  // ---------- volver a analizar ----------
+  /** Hace algo que cambia el análisis y trae el resultado sin moverse de lugar. */
+  async function cambiarAnalisis(empieza, hacer, listo) {
+    if (analisis.estado) return;
+    if (ed.sinGuardar) return avisar('Esperá a que se guarde lo último y probá de nuevo.');
+    analisis.estado = empieza; panel.refrescar();
+    try {
+      await hacer();
+      if (!vivo) return;
+      while (ed.sinGuardar) await new Promise(x => setTimeout(x, 100)); // lo que cambiaste mientras analizaba
+      c = await api('songs/' + id);
+      ed.reiniciar(c.edicion); linea.poner(c);
+      if (elegido.tipo === 'parte' && !c.pistas[elegido.parte].usada) elegido = { tipo: 'cancion' };
+      if (solo.parte !== null && !c.pistas[solo.parte].usada) solo.parte = null;
+      avisar(listo);
+    } catch (e) { avisar(e.message); }
+    analisis.estado = '';
+    if (vivo) { solo.aplicar(); panel.mostrar(); }
+  }
+  const analisis = {
+    estado: '',
+    rehacer: () => cambiarAnalisis('Empezando', async () => seguir(await api(`songs/${id}/reanalizar`, {}), s => { analisis.estado = s; if (vivo) panel.refrescar(); }),
+      'Listo. En este mismo lugar podés volver al análisis anterior.'),
+    alternar: () => cambiarAnalisis('Cambiando', () => api(`songs/${id}/alternar`, {}), 'Listo, cambió el análisis.'),
+  };
   const linea = new Linea({
     saltar, elegir, secciones, elegido: () => elegido, notas: () => ed.e.notas,
     moverBorde(i, t) {
@@ -33,7 +98,7 @@ export async function proyecto(id, estado) {
       if (elegido.tipo === 'seccion' && elegido.t >= s[i].start && elegido.t < s[i].end) elegido.t = Math.max(t, elegido.t);
       ed.cambiar(e => { e.secciones = s.map(({ start, type }, k) => ({ start: k === i ? t : start, type })); }, 'borde' + i);
     },
-    corrigiendo: () => corrige,
+    corrigiendo: () => corrige, solo: () => solo.parte,
     corregirGolpe(viejo, t) {
       const parte = corrige, golpes = c.pistas[parte].golpes;
       verGolpe(c.pistas[parte], viejo, t);
@@ -54,7 +119,7 @@ export async function proyecto(id, estado) {
       panel.nodo.querySelector('textarea').focus();
     },
   });
-  const panel = new Panel({ ed, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
+  const panel = new Panel({ ed, solo, analisis, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
     corrigiendo: () => corrige !== null,
     corregir(parte) {
       corrige = parte;
@@ -75,6 +140,7 @@ export async function proyecto(id, estado) {
   const bTiras = h('button', { onclick: () => { r.poner({ tiras: !r.tiras }); pintar(); } });
   const zoom = h('div', { class: 'zoom', role: 'group', 'aria-label': 'Acercar la línea de tiempo' },
     h('button', { onclick: () => linea.acercar(1.6), 'aria-label': 'Alejar' }, '−'), h('button', { onclick: () => linea.acercar(1e9) }, 'Todo'), h('button', { onclick: () => linea.acercar(1 / 1.6), 'aria-label': 'Acercar' }, '+'));
+  const bSolo = h('button', { 'aria-pressed': 'true', title: 'Volver a ver todos los sonidos (S)', onclick: () => solo.poner(null) });
   // ---------- guardado, arriba a la derecha del título ----------
   const cartel = h('span', { class: 'cartel', role: 'status' });
   const bDeshacer = h('button', { onclick: () => ed.deshacer(), title: 'Ctrl+Z' }, 'Deshacer'), bRehacer = h('button', { onclick: () => ed.rehacer(), title: 'Ctrl+Y' }, 'Rehacer');
@@ -83,6 +149,8 @@ export async function proyecto(id, estado) {
     play.textContent = r.sonando ? 'Pausa' : 'Reproducir';
     bRepetir.textContent = repetir ? `Repitiendo ${repetir.nombre}` : 'Repetir sección';
     bRepetir.setAttribute('aria-pressed', !!repetir);
+    bSolo.hidden = solo.parte === null;
+    if (solo.parte !== null) bSolo.textContent = `Solo ${nombreParte(c.pistas[solo.parte]).toLowerCase().replace(/ (.)$/, m => m.toUpperCase())}. Salir`;
     bTiras.textContent = r.tiras ? 'Enviando a las tiras' : 'Tiras sin usar';
     bTiras.setAttribute('aria-pressed', r.tiras);
     bCuadro.setAttribute('aria-pressed', r.cuadro); bCuadro.disabled = !r.tiras;
@@ -97,7 +165,7 @@ export async function proyecto(id, estado) {
     if (!vivo) return;
     if (r.song === id) {
       if (repetir && r.sonando && r.t >= repetir.end - 0.03) r.ir(repetir.start);
-      linea.mover(r.t, r.sonando);
+      linea.mover(r.t, r.sonando); r.silenciar();
       const ahora = hora(r.t, true);
       if (ahora !== escrito) reloj.replaceChildren(escrito = ahora, h('span', {}, ' de ' + hora(c.duration)));
     }
@@ -110,6 +178,7 @@ export async function proyecto(id, estado) {
       if (e.key.toLowerCase() === 'y' || e.shiftKey) ed.rehacer(); else ed.deshacer();
     } else if (e.ctrlKey || e.altKey || e.metaKey || tomado) return;
     else if (e.key === ' ') { if (!e.repeat) r.alternar(); }
+    else if (e.key.toLowerCase() === 's' && (solo.parte !== null || elegido.tipo === 'parte')) solo.poner(solo.parte === null ? elegido.parte : null);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const der = e.key === 'ArrowRight', t = r.t;
       saltar((der ? c.beats.find(b => b > t + 0.03) : c.beats.findLast(b => b < t - 0.03)) ?? (der ? c.duration : 0));
@@ -136,7 +205,7 @@ export async function proyecto(id, estado) {
   addEventListener('keydown', tecla); addEventListener('keyup', soltar); addEventListener('beforeunload', antesDeSalir);
   r.audio.volume = guardado('volumen', 1);
   linea.poner(c); config(); pintar(); pintarGuardado();
-  r.poner({ tiras: true, cuadro: false, solo: null });
+  r.poner({ tiras: true, cuadro: false, solo: null, parte: null, callar: null });
   r.cargar(id); r.audio.playbackRate = 1;
   requestAnimationFrame(latir);
 
@@ -145,7 +214,7 @@ export async function proyecto(id, estado) {
     junto: h('div', { class: 'fila' }, bDeshacer, bRehacer, cartel),
     nodo: h('div', { class: 'proyecto' },
       h('div', { class: 'arriba' }, h('div', { class: 'escenario' }, lienzo), panel.nodo),
-      h('div', { class: 'transporte' }, play, reloj, bRepetir, h('label', {}, 'Velocidad', velocidad), h('label', {}, 'Volumen', volumen),
+      h('div', { class: 'transporte' }, play, reloj, bRepetir, bSolo, h('label', {}, 'Velocidad', velocidad), h('label', {}, 'Volumen', volumen),
         h('span', { class: 'empuja' }), zoom, bCuadro, bTiras),
       linea.nodo),
     cerrar() {
@@ -153,7 +222,8 @@ export async function proyecto(id, estado) {
       canal.removeEventListener('cuadro', cuadro); canal.removeEventListener('conectado', volver);
       estado.removeEventListener('cambio', config); r.removeEventListener('cambio', pintar);
       removeEventListener('keydown', tecla); removeEventListener('keyup', soltar); removeEventListener('beforeunload', antesDeSalir);
-      escenario.cerrar(); linea.cerrar(); r.cargar(null);
+      escenario.cerrar(); linea.cerrar();
+      r.parte = r.callar = null; r.silenciar(); r.cargar(null);
     },
   };
 }

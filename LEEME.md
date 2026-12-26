@@ -7,17 +7,22 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Retardo:** en "Tiras y retardo", tocá Empezar y mové cada control hasta que el destello y el clic coincidan.
 - **Colores:** elegí un color principal y una de las tres paletas que sugiere. Las canciones nuevas ya vienen con una.
 - **Cada sonido:** tocá su nombre (Bombo, Sonido A) para cambiarle color, figura, lugar e intensidad, o apagarlo.
+- **Solo:** en el panel de un sonido, "Solo" muestra únicamente sus luces y te deja oír solo ese sonido. En "Se oye" podés
+  elegir la canción entera, la batería, el bajo, la voz o el resto. La primera vez separa las pistas: tarda unos segundos.
+- **Volver a analizar:** en los proyectos de antes, al final del panel de la canción. Conserva lo que corregiste, y el mismo
+  lugar te deja ir y volver entre el análisis nuevo y el anterior.
 - **Secciones:** arrastrá sus bordes, o tocá una para cambiarle el tipo, partirla o unirla.
 - **Corregir golpes:** en el panel de Bombo, Redoble, Platillos o Agudo, tocá "Corregir golpes". En su fila, un clic
   agrega o saca un golpe, y arrastrarlo lo mueve.
-- **Corregir sonidos:** en Sonido A a D, "Corregir dónde suena". Arrastrá en un hueco para marcarlo, o sobre un tramo para borrarlo.
+- **Corregir sonidos:** en Sonido A a E, "Corregir dónde suena". Arrastrá en un hueco para marcarlo, o sobre un tramo para borrarlo.
 - **Dibujo propio:** en Figura, elegí "Dibujo propio" y pintá los LEDs. Sale cada vez que suena ese sonido.
 - **Notas:** arrastrá en la última fila para marcar un pedazo. Escribí o dibujá cómo lo animarías.
 - **Acercar:** rueda del mouse sobre la línea de tiempo; con Shift se corre hacia los costados.
-- **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso; Ctrl+Z deshace y Ctrl+Y rehace.
+- **Teclas:** espacio reproduce o pausa; las flechas saltan un pulso; S aísla el sonido elegido; Ctrl+Z deshace y Ctrl+Y rehace.
 - **Guardado:** se guarda solo, en cada cambio.
 - **Cerrar:** "Cerrar la app", al pie del inicio. También se cierra sola tras 10 minutos sin ninguna página abierta.
-- **Dónde queda todo:** `proyectos/`, una carpeta por canción. Lo borrado va a `proyectos/.papelera/`.
+- **Dónde queda todo:** `proyectos/`, una carpeta por canción. Lo borrado va a `proyectos/.papelera/`. Las pistas separadas
+  ocupan unos 100 MB por canción en `datos/cache/`; se pueden borrar, se rehacen solas.
 
 Si no abre, el motivo queda en `datos/app.log`. Si movés la carpeta de lugar, rehacé el ícono:
 

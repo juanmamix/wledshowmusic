@@ -5,11 +5,15 @@ const MARGEN = 112, ALTO_SEC = 34, ALTO_ENERGIA = 34, ALTO_NOTAS = 34;
 // cuánto "enciende" cada tipo de sección
 const LUZ = { calma: .10, final: .14, intro: .20, estrofa: .34, coro: .55, subida: .72, drop: 1 };
 export const NOMBRES = { intro: 'Intro', estrofa: 'Estrofa', coro: 'Coro', subida: 'Subida', drop: 'Drop', calma: 'Calma', final: 'Final' };
-export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-d])$/, m => m.toUpperCase());
+export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-e])$/, m => m.toUpperCase());
+
+const ALTO_FILA = 24;
+/** Las filas que se muestran, de arriba a abajo: el sonido E va con los otros y el agudo al final. */
+export const orden = (pistas, ...tambien) => [0, 1, 2, 3, 4, 5, 6, 8, 7].filter(i => pistas[i]?.usada || tambien.includes(i));
 
 export class Linea {
   /** a: {saltar(t), elegir(que), secciones() -> [{start,end,type}], notas(), moverBorde(i, t), moverNota(id, desde, hasta), crearNota(desde, hasta), elegido(),
-   *  corrigiendo() -> parte o null, corregirGolpe(viejo, t), corregirTramo(desde, hasta, suena)} */
+   *  corrigiendo() -> parte o null, solo() -> parte o null, corregirGolpe(viejo, t), corregirTramo(desde, hasta, suena)} */
   constructor(a) {
     this.a = a;
     this.canvas = h('canvas'); this.aguja = h('div', { class: 'aguja' }); this.hora = h('div', { class: 'hora', hidden: true });
@@ -71,7 +75,7 @@ export class Linea {
     const [px, py] = this.punto(e), H = this.nodo.clientHeight, t = this.tiempo(e);
     if (px < MARGEN) {
       const i = Math.floor((py - this.arriba) / this.fila);
-      return i >= 0 && i < this.c.pistas.length ? { que: 'nombre', parte: i } : { que: 'nada' };
+      return this.filas[i] !== undefined ? { que: 'nombre', parte: this.filas[i] } : { que: 'nada' };
     }
     if (py < ALTO_SEC) {
       const s = this.a.secciones(), i = s.findIndex((x, k) => k && Math.abs(this.x(x.start) - px) <= 6);
@@ -85,7 +89,7 @@ export class Linea {
       return n ? { que: 'nota', n } : { que: 'notas' };
     }
     const parte = this.a.corrigiendo(), pista = this.c.pistas[parte];
-    if (pista && Math.floor((py - this.arriba) / this.fila) === parte) {
+    if (pista && this.filas[Math.floor((py - this.arriba) / this.fila)] === parte) {
       if (pista.tramos) return { que: 'tramo', suena: !pista.tramos.some(([a, b]) => a <= t && t < b), rango: this.medioPulso(t) };
       const viejo = pista.golpes.reduce((m, g) => Math.abs(this.x(g[0]) - px) < Math.abs((m ? this.x(m[0]) : px + 7) - px) ? g : m, null);
       return { que: 'golpe', viejo };
@@ -151,6 +155,10 @@ export class Linea {
   }
   // ---------- dibujo ----------
   dibujar() {
+    if (!this.c) return;
+    const quien = this.a.elegido();
+    this.filas = orden(this.c.pistas, quien.tipo === 'parte' ? quien.parte : null);
+    this.nodo.style.height = ALTO_SEC + ALTO_ENERGIA + ALTO_NOTAS + 16 + this.filas.length * ALTO_FILA + 'px';
     const { c, canvas } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = devicePixelRatio || 1;
     if (!c || !W) return;
     canvas.width = W * dpr; canvas.height = H * dpr;
@@ -158,15 +166,17 @@ export class Linea {
     g.scale(dpr, dpr); g.textBaseline = 'middle';
     const letra = n => { g.font = `${n}px Bahnschrift, "Segoe UI", sans-serif`; };
     const base = ALTO_SEC + ALTO_ENERGIA + 4;
-    this.arriba = base + 6; this.fila = (H - this.arriba - ALTO_NOTAS - 6) / c.pistas.length;
+    this.arriba = base + 6; this.fila = (H - this.arriba - ALTO_NOTAS - 6) / this.filas.length;
     const yNotas = H - ALTO_NOTAS;
 
     letra(14);
     g.fillStyle = '#a9aeb9'; g.fillText('Secciones', 12, ALTO_SEC / 2 + 1); g.fillText('Energía', 12, base - ALTO_ENERGIA / 2); g.fillText('Notas', 12, yNotas + ALTO_NOTAS / 2);
-    c.pistas.forEach((p, i) => {
-      const y = this.arriba + i * this.fila + this.fila / 2, sel = elegido.tipo === 'parte' && elegido.parte === i;
+    const solo = this.a.solo();
+    this.filas.forEach((i, k) => {
+      const p = c.pistas[i], y = this.arriba + k * this.fila + this.fila / 2, sel = elegido.tipo === 'parte' && elegido.parte === i;
       g.fillStyle = p.encendida ? p.color : '#4a4e57'; g.fillRect(12, y - 5, 10, 10);
       g.fillStyle = sel ? '#ffcf8a' : p.encendida ? '#eceef2' : '#7d828d'; g.fillText(nombreParte(p), 29, y + 1);
+      if (solo === i) { g.fillStyle = '#ffcf8a'; g.fillRect(0, y - this.fila / 2 + 2, 4, this.fila - 4); }
     });
     g.save(); g.beginPath(); g.rect(MARGEN, 0, W - MARGEN, H); g.clip();
     for (const s of this.a.secciones()) {
@@ -182,10 +192,10 @@ export class Linea {
     g.fillStyle = '#5b606b';
     const paso = c.duration / c.loud.length;
     c.loud.forEach((v, i) => { if ((i + 1) * paso >= this.desde && i * paso <= hastaT) g.fillRect(this.x(i * paso), base - v * ALTO_ENERGIA, paso / this.visible * this.ancho + .5, v * ALTO_ENERGIA); });
-    c.pistas.forEach((p, i) => {
-      const y = this.arriba + i * this.fila, alto = this.fila - 7;
+    this.filas.forEach((i, k) => {
+      const p = c.pistas[i], y = this.arriba + k * this.fila, alto = this.fila - 7;
       g.globalAlpha = 1; g.fillStyle = '#ffffff0a'; g.fillRect(MARGEN, y + 1, this.ancho, this.fila - 3);
-      const apagada = p.encendida ? 1 : .25;
+      const apagada = (solo === null ? p.encendida : solo === i) ? 1 : .25;
       g.fillStyle = p.color; g.globalAlpha = apagada;
       for (const [a, b] of p.tramos || []) if (b >= this.desde && a <= hastaT) g.fillRect(this.x(a), y + 3, Math.max(1.5, this.x(b) - this.x(a) - .5), alto);
       const g0 = this.gesto, aca = this.a.corrigiendo() === i;
