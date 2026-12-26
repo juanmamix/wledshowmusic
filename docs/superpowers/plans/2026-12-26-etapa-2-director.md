@@ -37,7 +37,7 @@ melodías como objetivo principal de todas las canciones".
   grilla para todo el tema, el 1 del compás y cada golpe en su semicorchea, con la batería separada si se puede. Va a `datos/cache/<huella>-ritmo.json`
   y lo usa solo el show nuevo (`ritmo.aplicar`): ni el análisis ni el clásico cambian.
 - [x] **7. La batería manda.** Las melodías bajan según cuánta batería hay en cada frase, y se abren en cada golpe. Platillos por pasos. Sin capa de apoyo.
-- Medido en OVER YOU, estilo Concierto: la luz sube en el 79 % de los bombos y el 99 % de los redobles (antes 36 % y 38 %).
+- Medido en OVER YOU, estilo Concierto: la luz sube en el 79 % de los bombos y el 99 % de los redobles (antes 42 % y 37 %, con la misma medición).
 
 **Queda afuera:** en una mezcla de más de 15 minutos no hay una sola grilla: sigue con el pulso del análisis. Los golpes corregidos a mano se
 comparten entre el clásico y el nuevo; uno borrado en el nuevo puede no encontrar a su par en el clásico.
