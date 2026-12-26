@@ -6,6 +6,7 @@ import { Escenario } from './lienzo.js';
 import { Linea, NOMBRES, nombreParte } from './linea.js';
 import { Panel } from './panel.js';
 import { reproductor as r } from './reproductor.js';
+import { recordar } from './taller.js';
 import { avisar, h, hora } from './util.js';
 
 const guardado = (k, d) => Number(localStorage.getItem(k) ?? d);
@@ -13,6 +14,7 @@ const guardado = (k, d) => Number(localStorage.getItem(k) ?? d);
 export async function proyecto(id, estado) {
   let c = await api('songs/' + id);
   const ed = new Edicion(id, c.edicion);
+  recordar(id);
   const lienzo = h('canvas', { role: 'img', 'aria-label': 'Vista previa de las luces en las pantallas' });
   const escenario = new Escenario(lienzo);
   let repetir = null, vivo = true, corrige = null, elegido = { tipo: 'cancion' };
@@ -210,6 +212,10 @@ export async function proyecto(id, estado) {
   const cuadro = e => escenario.cuadro(e.detail);
   const volver = () => api('songs/' + id).then(() => r.avisar()).catch(() => {}); // la app se reinició: que cargue la canción
   const config = () => { escenario.poner(estado.layout.tiras); panel.mostrar(); };
+  const efectos = async () => { // cambió un efecto propio desde otra pestaña
+    if (ed.sinGuardar || escenario.pintura) return;
+    try { const x = await api('songs/' + id); if (vivo && !ed.sinGuardar) { c = x; linea.poner(c); panel.mostrar(); } } catch { /* la próxima */ }
+  };
   const antesDeSalir = e => { if (ed.sinGuardar) e.preventDefault(); };
   ed.addEventListener('cambio', () => {
     if (repetir && !repetir.nota) { repetir = tramo(repetir.start); pintar(); }
@@ -219,7 +225,7 @@ export async function proyecto(id, estado) {
   ed.addEventListener('estado', pintarGuardado);
 
   canal.addEventListener('cuadro', cuadro); canal.addEventListener('conectado', volver);
-  estado.addEventListener('cambio', config); estado.addEventListener('ajustes', pintar); r.addEventListener('cambio', pintar);
+  estado.addEventListener('cambio', config); estado.addEventListener('ajustes', pintar); estado.addEventListener('efectos', efectos); r.addEventListener('cambio', pintar);
   addEventListener('keydown', tecla); addEventListener('keyup', soltar); addEventListener('beforeunload', antesDeSalir);
   r.audio.volume = guardado('volumen', 1);
   linea.poner(c); config(); pintar(); pintarGuardado();
@@ -239,7 +245,7 @@ export async function proyecto(id, estado) {
     cerrar() {
       vivo = false;
       canal.removeEventListener('cuadro', cuadro); canal.removeEventListener('conectado', volver);
-      estado.removeEventListener('cambio', config); estado.removeEventListener('ajustes', pintar); r.removeEventListener('cambio', pintar);
+      estado.removeEventListener('cambio', config); estado.removeEventListener('ajustes', pintar); estado.removeEventListener('efectos', efectos); r.removeEventListener('cambio', pintar);
       removeEventListener('keydown', tecla); removeEventListener('keyup', soltar); removeEventListener('beforeunload', antesDeSalir);
       escenario.cerrar(); linea.cerrar();
       r.parte = r.callar = null; r.silenciar(); r.cargar(null);

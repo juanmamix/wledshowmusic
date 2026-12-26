@@ -4,7 +4,8 @@ import { api } from './conexion.js';
 export class Edicion extends EventTarget {
   #atras = []; #adelante = []; #clave = null; #cuando = 0; #reloj; #enviando = false; #pendiente = false;
   estado = 'guardado'; error = '';
-  constructor(id, inicial) { super(); this.id = id; this.e = inicial; }
+  /** guardar(e) la manda al servidor; lo que devuelve va en el aviso «guardado». */
+  constructor(id, inicial, guardar = e => api('songs/' + id, { edicion: e })) { super(); this.id = id; this.e = inicial; this.guardar = guardar; }
 
   /** fn modifica una copia. Con la misma clave, los retoques seguidos cuentan como un solo paso. */
   cambiar(fn, clave = null) {
@@ -40,7 +41,7 @@ export class Edicion extends EventTarget {
     try {
       while (this.#pendiente) {
         this.#pendiente = false;
-        const c = await api('songs/' + this.id, { edicion: this.e });
+        const c = await this.guardar(this.e);
         if (!this.#pendiente) { this.#decir('guardado'); this.dispatchEvent(new CustomEvent('guardado', { detail: c })); }
       }
     } catch (err) {

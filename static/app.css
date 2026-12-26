@@ -120,6 +120,23 @@ select { background: var(--mesa-alta); border: 1px solid var(--borde); border-ra
 .linea .hora { position: absolute; top: 4px; padding: 1px 7px; background: var(--texto); color: #17181b; border-radius: 3px; font-size: 14px; pointer-events: none; transform: translateX(-50%); }
 .centro { margin: auto; padding: 40px; display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 60ch; }
 
+/* ---------- taller de efectos ---------- */
+.arriba.taller { grid-template-columns: 232px 1fr 348px; }
+.lista-efectos { overflow: hidden auto; height: 0; min-height: 100%; padding: 16px 14px 20px 24px; display: grid; gap: 18px; align-content: start; background: var(--mesa); }
+.lista-efectos section { display: grid; gap: 7px; }
+.lista-efectos h3 { font-size: 15px; color: var(--suave); }
+.aviso-escenario { position: absolute; inset: 0; padding: 32px 24px; text-align: center; color: var(--suave); pointer-events: none; }
+.panel section:not(:has(> :not([hidden]))) { display: none; }
+.panel fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.panel fieldset:disabled :is(select, input) { opacity: .75; color: var(--texto); }
+.panel section > button { white-space: normal; text-align: left; }
+.panel .ancha, .panel .senal { width: 100%; }
+.entre { justify-content: space-between; }
+.con-mueve { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; }
+.mueve { padding: 3px 11px; font-size: 18px; }
+.senal { display: grid; gap: 11px; padding: 12px; background: var(--mesa-baja); border-radius: 4px; }
+.transporte label select { max-width: 210px; }
+
 /* ---------- tiras ---------- */
 dialog { margin: 0 0 0 auto; height: 100vh; max-height: none; width: 560px; max-width: 100vw; border: 0; border-left: 1px solid var(--borde); padding: 22px 26px 40px; background: var(--mesa); color: var(--texto); overflow-y: auto; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
@@ -145,7 +162,9 @@ details[open] summary { margin-bottom: 12px; }
   .proyectos .acciones { grid-column: 1 / -1; justify-content: flex-start; }
   .barra { flex-wrap: wrap; padding: 10px 16px; }
   .campos { grid-template-columns: 1fr 1fr; }
-  .arriba { grid-template-columns: 1fr; grid-template-rows: 300px auto; }
+  .arriba, .arriba.taller { grid-template-columns: 1fr; grid-template-rows: 300px auto; }
+  .taller .escenario { grid-row: 1; }
+  .lista-efectos { height: auto; min-height: 0; }
   .panel { height: auto; min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .girando { animation-duration: 4s; } }

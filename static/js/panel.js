@@ -3,6 +3,7 @@ import { api } from './conexion.js';
 import { CLASES } from './correcciones.js';
 import { desempacar, empacar } from './dibujo.js';
 import { NOMBRES, nombreParte, orden } from './linea.js';
+import { alTaller } from './taller.js';
 import { avisar, h, hora, segundos } from './util.js';
 
 const PRINCIPALES = [['#8a2be2', 'Violeta'], ['#1f4bff', 'Azul'], ['#00b4ff', 'Celeste'], ['#e01cc8', 'Magenta'], ['#ff1a2e', 'Rojo'], ['#ff5a0a', 'Naranja'], ['#00d060', 'Verde'], ['#ffffff', 'Blanco']];
@@ -119,7 +120,7 @@ export class Panel {
       midiendo.hidden = !ritmo.estado; midiendo.lastChild.textContent = ritmo.estado;
       originales.hidden = !ed.e.paleta && !Object.values(this.partes()).some(p => p.color);
       if (!sonidos.contains(document.activeElement) || sonidos.childElementCount === 0) sonidos.replaceChildren(...orden(d.pistas).map(i => [i, d.pistas[i]]).map(([i, p]) => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'parte', parte: i }) },
-        muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${p.efecto ? estado.efectos.lista[p.efecto].nombre : estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
+        muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${p.efecto ? estado.efectos.lista[p.efecto]?.nombre ?? 'Efecto' : estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
       const nuevo = d.motor > 1;
       cAnalisis.hidden = nuevo && !d.otro;
       cual.textContent = d.otro ? (nuevo ? 'Estás usando el análisis nuevo.' : 'Estás usando el análisis anterior.') + ' Cada uno guarda sus letras, sus colores por sonido y su compás.'
@@ -158,8 +159,10 @@ export class Panel {
     const paleta = h('button', { class: 'plano', onclick: () => cambiar('color', null) }, 'Usar el de la paleta');
     const figura = h('select', { onchange: () => cambiar('figura', figura.value) }, opciones(Object.entries(estado.figuras)));
     const { lista, grupos, tamanos } = estado.efectos;
-    const efecto = h('select', { onchange: () => cambiar('efecto', efecto.value) }, Object.entries(grupos).map(([g, n]) =>
-      h('optgroup', { label: n }, opciones(Object.entries(lista).filter(([, x]) => x.grupo === g).map(([v, x]) => [v, x.nombre])))));
+    const grupo = (n, cuales) => cuales.length && h('optgroup', { label: n }, opciones(cuales.map(([v, x]) => [v, x.nombre]))), efectos = Object.entries(lista);
+    const efecto = h('select', { class: 'crece', 'aria-label': 'Efecto', onchange: () => cambiar('efecto', efecto.value) }, [grupo('Míos', efectos.filter(([, x]) => x.propio)),
+      ...Object.entries(grupos).map(([g, n]) => grupo(n, efectos.filter(([, x]) => !x.propio && x.grupo === g)))].filter(Boolean));
+    const bTaller = h('button', { title: 'Verlo en repetición, copiarlo y cambiarlo', onclick: () => alTaller(efecto.value, { song: ed.id, parte: i }) }, 'Taller');
     const tamano = h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Tamaño' }, Object.entries(tamanos).map(([v, n]) => h('button', { 'data-v': v, onclick: () => cambiar('tamano', v) }, n)));
     const cColor = h('div', { class: 'fila' }, h('label', { class: 'fila' }, 'Color', color), paleta);
     const dibujo = this.dibujo({ color: c().pistas[i].color, leer: () => nuevo ? null : ed.e.partes[k]?.dibujo, guardar: d => cambiar('dibujo', d) });
@@ -182,7 +185,7 @@ export class Panel {
       encendida.checked = e.encendida ?? p.encendida;
       if (activo !== color) color.value = e.color || p.color;
       if (nuevo) {
-        efecto.value = e.efecto || p.efecto;
+        efecto.value = lista[e.efecto] ? e.efecto : p.efecto;
         for (const b of tamano.children) b.setAttribute('aria-pressed', b.dataset.v === (e.tamano || p.tamano));
       } else figura.value = e.figura || p.figura;
       donde.value = e.donde || p.donde;
@@ -203,7 +206,7 @@ export class Panel {
       h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, bSolo, cOye), separando,
       h('label', { class: 'fila' }, encendida, 'Encendido'),
       cColor,
-      nuevo ? h('label', { class: 'campo' }, 'Efecto', efecto) : h('label', { class: 'campo' }, 'Figura', figura), nuevo && h('div', { class: 'campo' }, 'Tamaño', tamano), cDibujo, cDonde,
+      nuevo ? h('div', { class: 'campo' }, 'Efecto', h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, efecto, bTaller)) : h('label', { class: 'campo' }, 'Figura', figura), nuevo && h('div', { class: 'campo' }, 'Tamaño', tamano), cDibujo, cDonde,
       h('label', { class: 'campo' }, h('span', { class: 'fila' }, 'Intensidad', cuanto), intensidad), volver),
     h('section', {}, h('h3', {}, clase ? 'Golpes' : 'Dónde suena'), bCorregir, ayuda, perdidas, detectado)];
   }
