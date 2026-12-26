@@ -110,6 +110,22 @@ class EnElShow(unittest.TestCase):
         c = self.con(mio("mios_a", 5, 9, efecto="mio_borrado"))
         np.testing.assert_array_equal(c.render(6), self.c.render(6))
 
+    def test_nunca_mas_de_tres_destellos_grandes_por_segundo(self):
+        """Ni repitiendo muy seguido, ni con muchos bloques cortos, ni sumando dos pistas."""
+        a = self.drop["desde"]
+        fuerte = {"donde": "las dos", "fuerza": 1.5, "tamano": "fuerte"}
+        cortos = [mio("mios_a", a + 0.15 * k, a + 0.15 * k + 0.1, f"c{k}", **fuerte) for k in range(30)]
+        casos = {f"{e} {q}": [mio("mios_a", a, a + 5, efecto=e, cuando={"cada": q}, **fuerte)] for e in ("explosion", "portazo") for q in (0.25, 0.5)}
+        casos |= {"cortos": cortos, "dos pistas": [mio("mios_a", a, a + 5, efecto="explosion", cuando={"cada": 0.5}, **fuerte), mio("0", a, a + 5, "m2", efecto="portazo", cuando={"golpe": "platillos", "separa": 0}, **fuerte)]}
+        t = np.arange(a, a + 5, 0.025)
+        for nombre, bloques in casos.items():
+            c = self.con(*bloques)
+            luz = np.array([c.render(x).max(axis=1) for x in t])
+            for d in range(2):
+                llena = (luz[:, CAPA.dev == d] > 0.4).mean(axis=1) > 0.8
+                prende = t[1:][llena[1:] & ~llena[:-1]]
+                self.assertLessEqual(max([((prende >= x) & (prende < x + 1)).sum() for x in prende], default=0), 3, (nombre, d))
+
     def test_pista_apagada(self):
         c = self.con(pistas={"fondo": {"apagada": True}})
         self.assertTrue(next(p for p in c.pistas if p["id"] == "fondo")["apagada"])

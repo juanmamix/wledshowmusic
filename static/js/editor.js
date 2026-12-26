@@ -1,5 +1,5 @@
 // Editar el show por bloques: la biblioteca de efectos, lo que se puede hacer con un bloque y su panel.
-import { borrar, cambiarBloques, copiar, cuandoEn, DE_GOLPE, estirar, filas, MIAS, mover, PARTE_DE, poner, soltar } from './bloques.js';
+import { borrar, cambiarBloques, copiar, cuandoEn, DE_GOLPE, estirar, filas, MIAS, mover, PARTE_DE, poner, soltar, suena } from './bloques.js';
 import { nombreParte, orden } from './linea.js';
 import { Pistas } from './pistas.js';
 import { alTaller } from './taller.js';
@@ -73,12 +73,17 @@ export class Editor {
     const van = this.elegidos();
     if (van.length) this.#hacer(e => { borrar(e, van); return []; });
   }
+  /** Otro efecto para un bloque. Un golpe sobre algo que dura no tendría qué lo dispare: va en cada pulso. */
+  #conEfecto(efecto) {
+    const golpe = this.x.estado.efectos.lista[efecto]?.grupo === 'golpes';
+    return b => golpe && !b.cuando.golpe && !b.cuando.cada ? { efecto, cuando: { cada: 1 } } : { efecto };
+  }
   trabar() { this.cambiar({}); }
   soltar() { const ids = this.elegidos().filter(b => b.mio).map(b => b.id); this.#hacer(e => { soltar(e, ids); return []; }); }
   /** Un efecto de la biblioteca, sobre un bloque o en un hueco. */
   #poner(efecto, d) {
     const { c, estado } = this.x;
-    if (d.id) return this.#hacer(e => cambiarBloques(e, this.#de([d.id]), { efecto }));
+    if (d.id) return this.#hacer(e => cambiarBloques(e, this.#de([d.id]), this.#conEfecto(efecto)));
     const suyo = /^\d$/.test(d.pista), fondo = d.pista === 'fondo';
     this.#hacer(e => [poner(e, { id: crypto.randomUUID(), pista: d.pista, desde: d.desde, hasta: Math.min(d.hasta, c().duration), efecto, cuando: cuandoEn(d.pista, estado.efectos.lista[efecto].grupo), donde: 'las dos',
       color: suyo ? 'parte:' + d.pista : fondo ? 'segundo' : 'principal', fuerza: fondo ? 0.5 : 1, tamano: 'normal', sentido: 1 })].filter(Boolean));
@@ -119,7 +124,7 @@ export class Editor {
     this.abierto = true;
     const titulo = h('h3'), nota = h('p', { class: 'nota' }), todos = Object.entries(lista);
     const grupo = (n, cuales) => cuales.length > 0 && h('optgroup', { label: n }, opciones(cuales.map(([v, x]) => [v, x.nombre])));
-    const efecto = h('select', { class: 'crece', 'aria-label': 'Efecto', onchange: () => this.cambiar({ efecto: efecto.value }) }, [grupo('Míos', todos.filter(([, x]) => x.propio)), ...Object.entries(grupos).map(([g, n]) => grupo(n, todos.filter(([, x]) => !x.propio && x.grupo === g)))].filter(Boolean));
+    const efecto = h('select', { class: 'crece', 'aria-label': 'Efecto', onchange: () => this.cambiar(this.#conEfecto(efecto.value)) }, [grupo('Míos', todos.filter(([, x]) => x.propio)), ...Object.entries(grupos).map(([g, n]) => grupo(n, todos.filter(([, x]) => !x.propio && x.grupo === g)))].filter(Boolean));
     const bTaller = h('button', { title: 'Copiarlo y cambiarlo', onclick: () => { const b = uno(); alTaller(efecto.value, { song: ed.id, parte: PARTE_DE[b.cuando.golpe] ?? b.cuando.sonido ?? 0 }); } }, 'Taller');
     const suenan = orden(c().pistas).map(i => [i, nombreParte(c().pistas[i])]);
     const cuando = h('select', { onchange: () => { const [que, v] = cuando.value.split(':'); this.cambiar(b => ({ cuando: { una: { una: true }, cada: { cada: Number(v) }, golpe: { golpe: v, separa: b.cuando.separa ?? 0 }, sonido: { sonido: v === '' ? null : Number(v) } }[que] })); } },
@@ -143,28 +148,34 @@ export class Editor {
     const bTrabar = boton('Trabar', 'Que «Otra versión» no lo toque', () => this.trabar()), bSoltar = boton('Volver a lo automático', 'Saca lo tuyo y deja lo que arma la app', () => this.soltar());
     const bBorrar = boton('Borrar', 'Supr', () => this.borrar());
     const ver = boton('Ver en repetición', '', () => { const v = this.elegidos(); repetir({ start: Math.min(...v.map(b => b.desde)), end: Math.max(...v.map(b => b.hasta)), nombre: v.length > 1 ? 'los bloques' : 'el bloque' }); });
-    const campos = h('section', {}, h('div', { class: 'campo' }, 'Efecto', h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, efecto, bTaller)), h('label', { class: 'campo' }, 'Cuándo', cuando), cSepara, h('label', { class: 'campo' }, 'Dónde', donde),
+    const mudo = h('p', { class: 'nota mal' }, 'Acá no se ve: en este pedazo no suena lo que lo dispara. Elegí otro «Cuándo», por ejemplo «En cada pulso».');
+    const seguido = h('p', { class: 'nota' }, 'Va muy seguido. Para no hacerle mal a alguien con epilepsia, si llena una pantalla la app le baja la luz.');
+    const campos = h('section', {}, h('div', { class: 'campo' }, 'Efecto', h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, efecto, bTaller)), h('label', { class: 'campo' }, 'Cuándo', cuando), mudo, seguido, cSepara, h('label', { class: 'campo' }, 'Dónde', donde),
       h('div', { class: 'campo' }, 'Tamaño', tamano), h('div', { class: 'campo' }, 'Color', h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, color, otro)), h('label', { class: 'campo' }, h('span', { class: 'fila' }, 'Fuerza', cuanta), fuerza), h('label', { class: 'fila' }, alReves, 'Al revés'), tiempos);
-    const acciones = h('div', { class: 'fila' }, boton('Copiar', 'Ctrl+C', () => this.copiar()), bPegar, boton('Repetir', 'Ctrl+D: otra vez, justo después', () => this.repetir()), boton('Partir', 'Donde está la aguja', () => this.partir()));
+    const acciones = h('div', { class: 'fila' }, boton('Copiar', 'Ctrl+C', () => this.copiar()), bPegar, boton('Repetir', 'Ctrl+D: otra vez, justo después', () => this.repetir()), boton('Partir', 'Donde está la aguja', () => this.partir()), bBorrar);
     const refrescar = () => {
       const v = this.elegidos(), b = uno(), activo = document.activeElement;
       if (!v.length) return elegir({ tipo: 'cancion' });
       const mios = v.filter(x => x.mio).length;
       titulo.textContent = !b ? 'Sin luz' : v.length > 1 ? `${v.length} bloques` : `${this.nombre(b.efecto)}, ${this.nombrePista(b.pista)}`;
       nota.textContent = !b ? 'Acá sacaste lo que ponía la app.' : v.length > 1 && mios && mios < v.length ? 'Algunos son tuyos y otros automáticos. Lo que cambies vale para todos.' : mios ? 'Trabado: «Otra versión» no lo toca.' : 'Automático. Si le cambiás algo, queda trabado.';
-      campos.hidden = acciones.hidden = !b; bTrabar.hidden = mios === v.length; bSoltar.hidden = !mios; bBorrar.hidden = !b; bPegar.disabled = !this.hayCopia;
+      campos.hidden = acciones.hidden = !b; bTrabar.hidden = mios === v.length; bSoltar.hidden = !mios; bPegar.disabled = !this.hayCopia;
       bSoltar.textContent = b && v.every(x => MIAS[x.pista]) ? 'Sacarlo' : 'Volver a lo automático'; bSoltar.hidden ||= !!b && v.every(x => MIAS[x.pista]);
+      seguido.hidden = !b?.cuando.cada || b.cuando.cada * (this.x.linea.sumar(b.desde, 1) - b.desde) > 0.32;
+      mudo.hidden = !b || v.some(x => !x.vacio && suena(c(), x));
       if (!b) return;
-      efecto.value = b.efecto; bTaller.disabled = !lista[b.efecto];
-      const [que, x] = Object.entries(b.cuando).find(([k]) => k !== 'separa');
-      cuando.value = que === 'una' ? 'una' : `${que}:${x ?? ''}`; cSepara.hidden = que !== 'golpe'; separa.value = String(b.cuando.separa ?? 0);
-      donde.value = b.donde; alReves.checked = b.sentido === -1;
-      for (const y of tamano.children) y.setAttribute('aria-pressed', y.dataset.v === b.tamano);
-      const fijo = b.color.startsWith('#'); color.value = fijo ? 'otro' : b.color; otro.hidden = !fijo; if (fijo && activo !== otro) otro.value = b.color;
+      const son = v.filter(x => !x.vacio), comun = f => { const y = f(b); return son.every(x => f(x) === y) ? y : null; }; // distintos: sin marcar ninguno
+      const ponerEn = (campo, valor) => { if (valor === null) campo.selectedIndex = -1; else campo.value = valor; };
+      ponerEn(efecto, comun(x => x.efecto)); bTaller.disabled = !lista[efecto.value];
+      const cual = x => { const [que, y] = Object.entries(x.cuando).find(([k]) => k !== 'separa'); return que === 'una' ? 'una' : `${que}:${y ?? ''}`; };
+      ponerEn(cuando, comun(cual)); cSepara.hidden = !son.every(x => x.cuando.golpe); ponerEn(separa, comun(x => String(x.cuando.separa ?? 0)));
+      ponerEn(donde, comun(x => x.donde)); alReves.checked = b.sentido === -1;
+      for (const y of tamano.children) y.setAttribute('aria-pressed', y.dataset.v === comun(x => x.tamano));
+      const fijo = b.color.startsWith('#'); ponerEn(color, comun(x => x.color.startsWith('#') ? 'otro' : x.color)); otro.hidden = !fijo; if (fijo && activo !== otro) otro.value = b.color;
       if (activo !== fuerza) fuerza.value = Math.round(b.fuerza * 100); cuanta.textContent = Math.round(b.fuerza * 100) + ' %';
       tiempos.hidden = v.length > 1; if (activo !== desde) desde.value = hora(b.desde, true); if (activo !== hasta) hasta.value = hora(b.hasta, true);
     };
-    return { nodos: [h('section', {}, titulo, nota, h('div', { class: 'fila' }, ver, bTrabar, bSoltar)), h('section', {}, acciones, bBorrar), campos], refrescar };
+    return { nodos: [h('section', {}, titulo, nota, h('div', { class: 'fila' }, ver, bTrabar, bSoltar)), h('section', {}, acciones), campos], refrescar };
   }
   panelPista(id) {
     const { ed, solo } = this.x, titulo = h('h3', {}, this.nombrePista(id)), bSolo = h('button', { title: 'Tecla S', onclick: () => solo.poner(solo.parte === null ? id : null) }, 'Solo');

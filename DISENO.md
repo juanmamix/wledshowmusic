@@ -33,6 +33,10 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
      `senales.py` da las curvas que las mueven y `salida.py` calcula corriente y luz en la pared. Usa `ScoreRenderer` solo para saber qué suena.
    - **Efectos propios:** `propios.py` los guarda de a uno en `proyectos/.efectos/`; `Musica.efectos` es el catálogo (fábrica + propios). Si falta uno, vuelve
      el automático. `prueba.py` dibuja una receta suelta sobre un sonido para el taller (`static/js/taller.js`); en el motor es el dibujo `taller:<clave>`.
+   - Lo puesto a mano va en la edición como `bloques` (los trabados) y `pistas` (las apagadas). El director arma siempre el show entero y `show.encimar`
+     pone los propios encima, recortando lo automático; un lugar borrado es un bloque `vacio`. `static/js/bloques.js` hace la misma cuenta en la página:
+     si cambia una, cambia la otra. La luz se nivela con el show sin editar. Donde lo propio prende más de tres veces por segundo, el
+     compositor no deja que llene una pantalla (`_muy_seguidos`). `Compositor.luces` dibuja cada pista en el tiempo (`GET /api/songs/{id}/luces`).
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
 6. **Sonidos** (`sonidos.py`): agrupa por timbre cada medio pulso de la mezcla; cambiar cuesta y los compases parecidos deciden juntos.

@@ -101,6 +101,12 @@ export class Pistas {
     return donde;
   }
 
+  /** Qué hay bajo el mouse, para el cartelito de la hora. */
+  dice(e) {
+    const [px, py] = this.l.punto(e), t = this.l.tiempo(e), b = px >= MARGEN && this.fila(py)?.bloques.find(x => x.desde <= t && t < x.hasta);
+    return !b ? '' : b.vacio ? 'Sin luz' : this.a.nombre(b.efecto);
+  }
+
   // ---------- dibujo ----------
   nombres(g, letra) {
     const solo = this.a.solo(), marcada = this.a.marcada();
@@ -134,7 +140,7 @@ export class Pistas {
         const izq = Math.max(x, MARGEN) + 7, texto = this.a.nombre(b.efecto);
         letra(13);
         const largo = g.measureText(texto).width;
-        if (largo + 14 < x + w - izq) { g.fillStyle = '#000000b8'; g.fillRect(izq - 3, y + 2, largo + 6, alto - 4); g.fillStyle = '#fff'; g.fillText(texto, izq, y + alto / 2 + 1); }
+        if (largo * 2 + 14 < x + w - izq || sel && largo + 14 < x + w - izq) { g.fillStyle = '#000000b8'; g.fillRect(izq - 3, y + 2, largo + 6, alto - 4); g.fillStyle = '#fff'; g.fillText(texto, izq, y + alto / 2 + 1); }
       }
       g.globalAlpha = 1;
     };

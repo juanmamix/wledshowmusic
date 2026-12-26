@@ -316,7 +316,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
             raise ValueError("Esa canción no está abierta en el show nuevo.")
         if not (0 <= desde < hasta <= 36000 and 1 <= n <= 1000):
             raise ValueError("Pedazo inválido")
-        return web.Response(body=(await asyncio.to_thread(dibujo.luces, ids, desde, hasta, n)).tobytes())
+        return web.Response(body=(await asyncio.to_thread(dibujo.luces, ids, desde, hasta, n, 0.001)).tobytes())
 
     async def get_reparto(request):
         return web.json_response({"reparto": await asyncio.to_thread(biblioteca.repartir, request.match_info["id"])})

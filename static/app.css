@@ -117,7 +117,7 @@ select { background: var(--mesa-alta); border: 1px solid var(--borde); border-ra
 .linea canvas { width: 100%; height: 100%; display: block; }
 .linea .pista-aguja { position: absolute; inset: 0 0 0 112px; overflow: hidden; pointer-events: none; }
 .linea .aguja { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
-.linea .hora { position: absolute; top: 4px; padding: 1px 7px; background: var(--texto); color: #17181b; border-radius: 3px; font-size: 14px; pointer-events: none; transform: translateX(-50%); }
+.linea .hora { position: absolute; top: 4px; padding: 1px 7px; background: var(--texto); color: #17181b; border-radius: 3px; font-size: 14px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
 .centro { margin: auto; padding: 40px; display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 60ch; }
 
 /* ---------- taller de efectos ---------- */
@@ -150,6 +150,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .bloque { display: grid; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--borde); }
 .bloque h3 { font-size: 19px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .bloque h3 small, .nota { font-size: 15px; color: var(--suave); }
+.nota.mal { color: var(--mal); }
 .control { display: grid; gap: 5px; }
 .control output { font-size: 19px; color: var(--luz); }
 .deslizador { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }

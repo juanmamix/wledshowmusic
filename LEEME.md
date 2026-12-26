@@ -15,6 +15,11 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Efectos (el taller):** botón "Efectos" arriba a la derecha, o "Taller" al lado del efecto de un sonido. Elegís una canción y un sonido, y se
   repite ese pedazo mientras cambiás el efecto. Los que trae la app se copian; los tuyos se guardan solos y sirven en todas las canciones.
   Podés dibujar dónde prende y, con el botón ≈, hacer que la música mueva el ancho o la fuerza. "Usar en…" se lo pone a ese sonido.
+- **Editar bloque por bloque (show nuevo):** "Editar", al lado del título. Cada fila es una pista y cada bloque muestra la luz que hace. Arrastrá
+  un bloque para moverlo o de una punta para estirarlo; arrastrá un efecto de la lista a una pista para agregarlo, o sobre un bloque para
+  cambiárselo. Lo que tocás queda trabado (borde amarillo) y "Otra versión" no lo cambia. "Míos 1" y "Míos 2" son para agregar cosas encima.
+  Con Mayús elegís varios. Ctrl+C copia, Ctrl+V pega en la aguja, Ctrl+D repite, Supr borra, Alt suelta el pulso.
+- **Comparar dos versiones:** en el panel de la canción, abajo de "Otra versión". Va y vuelve entre la A y la B en el mismo punto.
 - **Como en la pared:** debajo de las pantallas. Muestra la luz ya mezclada en vez de cada LED. La distancia de las tiras a la
   pared se ajusta en "Tiras y retardo".
 - **Solo:** en el panel de un sonido, "Solo" muestra únicamente sus luces y te deja oír solo ese sonido. En "Se oye" podés

@@ -140,7 +140,8 @@ export class Linea {
         if (g.fin ? v > g.n.desde + 0.05 : v < g.n.hasta - 0.05) this.a.moverNota(g.n.id, g.fin ? { hasta: v } : { desde: v });
       } else { g.hasta = this.pegar(t, e); this.dibujar(); }
     }
-    this.hora.textContent = hora(t, true);
+    const dice = this.modo?.dice(e);
+    this.hora.textContent = hora(t, true) + (dice ? ' ' + dice : '');
     this.hora.style.left = Math.max(MARGEN + 24, Math.min(this.nodo.clientWidth - 30, this.x(t))) + 'px';
   }
   soltar() {

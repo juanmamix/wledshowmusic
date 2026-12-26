@@ -24,7 +24,7 @@ y encima los propios con la misma cuenta (`bloques.js`), para que se vea al inst
 5. Pegar cerca del final de la canción.
 
 ## Tareas
-- [ ] **1. Documento y compositor:** `show.encimar`, `cuando: {"cada": pulsos}`, pistas "Míos 1" y "Míos 2", pista apagada, `Compositor.luces`.
-- [ ] **2. Edición y API:** `bloques` y `pistas` en la edición; `abrir` manda `show`; `GET /api/songs/{id}/luces`; solo de cualquier pista.
-- [ ] **3. Página:** vista "Bloques" en la línea de tiempo, panel de bloque y de pista, biblioteca para arrastrar, teclas.
-- [ ] **4. Cierre:** suite, cuadros iguales, Chrome con copias, documentos.
+- [x] **1. Documento y compositor:** `show.encimar`, `cuando: {"cada": pulsos}`, pistas "Míos 1" y "Míos 2", pista apagada, `Compositor.luces`.
+- [x] **2. Edición y API:** `bloques` y `pistas` en la edición; `abrir` manda `show`; `GET /api/songs/{id}/luces`; solo de cualquier pista.
+- [x] **3. Página:** vista "Bloques" en la línea de tiempo, panel de bloque y de pista, biblioteca para arrastrar, teclas.
+- [x] **4. Cierre:** suite, cuadros iguales, Chrome con copias, documentos.

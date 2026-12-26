@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import time
 from bisect import bisect_right
 
 import numpy as np
@@ -48,6 +49,7 @@ class Compositor:
                        for p in director.identidades(m, director.ESTILOS[self.show["estilo"]], a["semilla"], cancion.get("partes_nuevo"))]
         self.pistas = sorted(self.show["pistas"], key=lambda p: documento.PAPELES.index(p["papel"]))
         self._desde = {p["id"]: [b["desde"] for b in p["bloques"]] for p in self.pistas}
+        self._seguidos = self._muy_seguidos()
         self._abren = [p for p in self.pistas if not p["apagada"] and p["bloques"] and (p["id"] in ABREN or p["id"] in documento.MIAS)]
         self._frases = [f["desde"] for f in self.show["frases"]]
         self.maestro = [1.0] * len(self._frases)
@@ -122,6 +124,30 @@ class Compositor:
                     baja = max(baja, math.exp(-desde / VUELVE) * min(1.0, x["fuerza"]))
         return 1 - HACER_LUGAR * baja
 
+    def _muy_seguidos(self) -> list[float]:
+        """Bordes [desde, hasta, desde, hasta...] de donde lo puesto a mano prende más de tres veces por segundo: ahí no puede llenar una pantalla."""
+        prende: list[float] = []
+        for p in self.pistas:
+            for x in p["bloques"] if not p["apagada"] else ():
+                if not x["trabado"] or x["efecto"] not in self.musica.efectos:
+                    continue
+                prende.append(x["desde"])
+                if "cada" in x["cuando"]:
+                    prende += np.arange(x["desde"], x["hasta"], x["cuando"]["cada"] * self.periodo).tolist()
+                elif "golpe" in x["cuando"]:
+                    prende += [g[0] for g in self.musica.golpes[x["cuando"]["golpe"]] if x["desde"] <= g[0] < x["hasta"]]
+                elif "sonido" in x["cuando"]:
+                    prende += [a for a, _, _ in self.tramos if x["desde"] <= a < x["hasta"]]
+        prende = sorted({round(t, 2) for t in prende})
+        bordes: list[float] = []
+        for a, z in zip(prende, prende[3:]):
+            if z - a < 1:
+                if bordes and a - 0.5 <= bordes[-1]:
+                    bordes[-1] = z + 0.5
+                else:
+                    bordes += [a - 0.1, z + 0.5]
+        return bordes
+
     def cada(self, pulsos: float, pulso: float) -> tuple[float, float, int]:
         """(desde el último, hasta el próximo, número) de un golpe cada tantos pulsos, contados desde el 1."""
         n = math.floor(pulso / pulsos + 1e-6)
@@ -189,12 +215,15 @@ class Compositor:
                 C = hecho[1] * hecho[0][:, None]
         return np.clip(C, 0, 1)
 
-    def luces(self, ids: list[str], desde: float, hasta: float, n: int) -> np.ndarray:
-        """Cómo se ve cada pista a lo largo del tiempo: bytes (pista, tira, columna, rgb). Para dibujar los bloques con su luz."""
+    def luces(self, ids: list[str], desde: float, hasta: float, n: int, respiro: float = 0.0) -> np.ndarray:
+        """Cómo se ve cada pista a lo largo del tiempo: bytes (pista, tira, columna, rgb). Para dibujar los bloques con su luz.
+        respiro: segundos que descansa entre columnas, para no trabar las luces que están sonando."""
         paso, cuales = (hasta - desde) / n, [next((p for p in self.pistas if p["id"] == i), None) for i in ids]
         veces = max(1, min(3, round(paso / 0.04)))  # de lejos, un golpe entra entero en una columna: se busca su mejor momento
         out, zonas = np.zeros((len(ids), len(self.L.counts), n, 3)), [self.L.dev == d for d in range(len(self.L.counts))]
         for c in range(n):
+            if respiro:
+                time.sleep(respiro)
             for v in range(veces):
                 t = desde + (c + (v + 0.5) / veces) * paso
                 if not 0 <= t < self.song["duration"]:
@@ -234,7 +263,8 @@ class Compositor:
         if s["type"] == "final":
             resto = max(0.0, (s["end"] - t) / (s["end"] - s["start"])) ** 0.7
             C, adelante = C * resto, adelante * resto
-        return self._limitar(self._con_forma(np.clip(C, 0, 1), tapa, adelante), tapa, adelante)
+        k = bisect_right(self._seguidos, t)  # adentro de un pedazo si la cuenta de bordes es impar
+        return self._limitar(self._con_forma(np.clip(C, 0, 1), tapa, adelante), tapa, adelante, calmo=k % 2 == 1)
 
     def _con_forma(self, atras: np.ndarray, tapa: np.ndarray, adelante: np.ndarray) -> np.ndarray:
         """Si entre todos llenan una pantalla, baja lo más débil de atrás: sin partes oscuras no hay figura, hay un destello."""
@@ -253,11 +283,11 @@ class Compositor:
             out[z] = atras[z] * (np.clip(1 - k * 3 * debil, 0.1, 1) * (1 - 0.35 * k * float(tapa[z].max())))[:, None]
         return out
 
-    def _limitar(self, atras: np.ndarray, tapa: np.ndarray, adelante: np.ndarray) -> np.ndarray:
-        """Junta todo. Si una tira se pasa de corriente, baja primero lo de atrás y recién después el conjunto."""
+    def _limitar(self, atras: np.ndarray, tapa: np.ndarray, adelante: np.ndarray, calmo: bool = False) -> np.ndarray:
+        """Junta todo. Si una tira se pasa de corriente, baja primero lo de atrás y recién después el conjunto. calmo: sin destellos en este momento."""
         junta = lambda k: np.clip(atras * k * (1 - tapa[:, None]) + adelante, 0, 1 if self.strobes else TOPE_SUAVE)
         C = junta(1.0)
-        if not self.strobes:  # sin destellos: un cuarto de cada pantalla queda siempre por debajo de "prendido"
+        if calmo or not self.strobes:  # sin destellos: un cuarto de cada pantalla queda siempre por debajo de "prendido"
             for d in range(len(self.L.counts)):
                 z = self.L.dev == d
                 if (piso := float(np.quantile(C[z].max(axis=1), 0.25))) > 0.95 * LLENO:

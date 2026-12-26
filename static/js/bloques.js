@@ -18,7 +18,7 @@ function recortar(bloques, desde, hasta, propios) {
   });
 }
 /** Si en ese pedazo pasa algo: un bloque de un sonido que ahí no suena no se muestra. */
-function suena(c, { cuando, desde, hasta }) {
+export function suena(c, { cuando, desde, hasta }) {
   if (cuando.golpe) return c.pistas[PARTE_DE[cuando.golpe]].golpes.some(([t]) => t >= desde - 0.05 && t < hasta);
   if (typeof cuando.sonido === 'number') return c.pistas[cuando.sonido].tramos.some(([a, b]) => b > desde && a < hasta);
   return true;
