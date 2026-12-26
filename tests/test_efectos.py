@@ -39,8 +39,8 @@ def pelicula(id, L=CAPA, zona=None, **op):
 
 
 class Fabrica(unittest.TestCase):
-    def test_son_24_validos_y_agrupados(self):
-        self.assertEqual(len(DE_FABRICA), 24)
+    def test_son_26_validos_y_agrupados(self):
+        self.assertEqual(len(DE_FABRICA), 26)
         self.assertEqual({e["grupo"] for e in DE_FABRICA.values()}, set(GRUPOS))
         for id, e in DE_FABRICA.items():
             self.assertEqual(limpiar_receta(e["receta"]), e["receta"], id)

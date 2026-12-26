@@ -31,18 +31,18 @@
    "efectos": ["explosion", "martillazo"],
    "donde": "tv",
    "papel": "base",
-   "separa": [0, 0, 4, 2, 2],
-   "fuerza": [0, 0, 0.7, 0.9, 1]
+   "separa": [0, 2, 1, 0.5, 0.5],
+   "fuerza": [0, 0.5, 0.8, 0.9, 1]
   },
   "redoble": {
-   "efectos": ["portazo", "latigazo"],
+   "efectos": ["latigazo", "chasquido"],
    "donde": "monitor",
    "papel": "acento",
-   "separa": [0, 0, 0, 2, 2],
-   "fuerza": [0, 0, 0, 0.8, 0.9]
+   "separa": [0, 0, 1, 0.5, 0.5],
+   "fuerza": [0, 0, 0.7, 0.9, 1]
   },
   "platillos": {
-   "efectos": ["portazo"],
+   "efectos": ["pasos"],
    "donde": "monitor",
    "papel": "acento",
    "separa": [0, 0, 0, 0, 0],
@@ -57,8 +57,8 @@
   }
  },
  "remate": [],
- "apoyo": 0,
  "dialogo": true,
  "apagon": true,
- "estallido": "normal"
+ "estallido": "normal",
+ "melodia": 0.35
 }

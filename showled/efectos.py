@@ -147,6 +147,18 @@ def _mascara(L, lados: str) -> np.ndarray:
     return guardadas[lados]
 
 
+def _a_lo_ancho(L) -> np.ndarray:
+    """La posición horizontal. Una columna de LEDs no tiene ancho: se recorre a lo largo."""
+    if "_ancho" not in L.__dict__:
+        u = L.u.copy()
+        for d in range(len(L.counts)):
+            z = L.dev == d
+            if np.ptp(u[z]) == 0:
+                u[z] = L.v[z]
+        L.__dict__["_ancho"] = u
+    return L.__dict__["_ancho"]
+
+
 def _recorrido(capa: dict, L, zona, invertir: bool):
     """(posición 0..1 de cada LED en el recorrido, si da la vuelta, qué LEDs entran)"""
     forma, circular, entra = capa["forma"], False, zona & _mascara(L, capa["lados"])
@@ -165,7 +177,7 @@ def _recorrido(capa: dict, L, zona, invertir: bool):
     else:
         cuales = np.unique(L.dev[zona]).astype(int)
         if forma == "horizontal" or len(cuales) < 2:
-            c = np.where(L.u >= 0.5, 0.75, 0.25) if forma == "pantallas" else L.u
+            c = np.where(L.u >= 0.5, 0.75, 0.25) if forma == "pantallas" else _a_lo_ancho(L)
         elif forma == "cruza":
             a, b = L.x[zona].min(), L.x[zona].max()
             c = np.clip((L.x - a) / max(1e-6, b - a), 0, 1)
@@ -327,6 +339,9 @@ DE_FABRICA = {
     "latigazo": _efecto("Latigazo", "golpes",
                         _c("arco", "avanza", borde="cola", ancho=0.9, viaje=0.45, pulsos=1.5, alterna=True, apaga=True, color="desde_blanco")),
     "salto": _efecto("Salto de pantalla", "golpes", _c("pantallas", "salta", ancho=1, viaje=0.3, lados="arriba_abajo", apaga=True)),
+    "chasquido": _efecto("Chasquido", "golpes",  # se abre de golpe arriba y abajo; los costados quedan libres para que no sea un destello
+                         _c("horizontal", "crece", desde="medio", lados="arriba_abajo", ancho=0.75, viaje=0.25, curva="frena", apaga=True, color="desde_blanco")),
+    "pasos": _efecto("Pasos", "golpes", _c("vuelta", "salta", ancho=0.2, pulsos=1, viaje=0.6, apaga=True)),  # un lugar por golpe: para patrones seguidos
     "eco": _efecto("Eco", "golpes",
                    _c("espejo", "avanza", ancho=0.3, pulsos=1.5, curva="frena", apaga=True),
                    _c("espejo", "avanza", ancho=0.3, pulsos=1.5, retraso=0.5, curva="frena", apaga=True, fuerza=0.55, color="segundo")),

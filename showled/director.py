@@ -1,6 +1,7 @@
 """El director: arma un show entero a partir de la música, un estilo y una semilla.
 
-Cada sonido se lleva un efecto y un color para todo el tema. Lo que cambia con la música es la energía: cuánta luz,
+La base rítmica va primero: bombo, redoble y platillos llevan la luz, y las melodías acompañan (al revés donde no hay
+batería). Cada sonido se lleva un efecto y un color para todo el tema. Lo que cambia con la música es la energía: cuánta luz,
 cuántos golpes, en qué pantallas y qué se suma. Lo elegido a mano (editadas) manda siempre.
 """
 from __future__ import annotations
@@ -106,11 +107,14 @@ def armar(musica: Musica, estilo: str = "concierto", semilla: int = 1, energia: 
     sentido = lambda k: 1 if (k + semilla) % 2 else -1  # en frases repetidas cambia la dirección, no la figura
     casa = lambda i: "tv" if musica.rasgos.get(i, {}).get("grave", 1) >= 0.5 else "monitor"  # lo grave, en la grande
     en_subida = lambda f: 0.35 if f["tipo"] == "subida" else 1.0
-    voz = lambda f: (0.75, 0.85, 0.9, 0.95, 1.0)[f["energia"]] * en_subida(f)
+    # donde hay batería manda la batería: la melodía acompaña. Donde no la hay, la melodía pasa adelante
+    acompana = lambda f: 1 - (1 - x["melodia"]) * f["ritmo"] if x["golpes"]["bombo"]["fuerza"][f["energia"]] else 1.0
+    empuje = ENERGIAS.get(energia, 1.0)
+    voz = lambda f: (0.75, 0.85, 0.9, 0.95, 1.0)[f["energia"]] * en_subida(f) * acompana(f) * empuje
 
     pista("hueco", "Sin un sonido claro", "protagonista", [
         {"desde": a, "hasta": b, "efecto": hueco, "cuando": {"sonido": None}, "donde": d, "color": "principal", "tamano": x["tamano"],
-         "fuerza": x["hueco"][f["energia"]] * en_subida(f), "sentido": sentido(k)}
+         "fuerza": x["hueco"][f["energia"]] * en_subida(f) * acompana(f), "sentido": sentido(k)}
         for k, f in enumerate(frases) for a, b, d in _turnos(f, musica, x, "tv", semilla)])
     for i in VOCES:
         p = ids[i]
@@ -119,21 +123,13 @@ def armar(musica: Musica, estilo: str = "concierto", semilla: int = 1, energia: 
             {**comun, "desde": a, "hasta": b, "donde": p["donde"] if p["fijo"] else d, "fuerza": min(1.5, voz(f) * p["intensidad"]), "sentido": sentido(k)}
             for k, f in enumerate(frases) for a, b, d in _turnos(f, musica, x, casa(i), semilla)], not p["encendida"])
 
-    # la segunda frase de un drop suma la misma figura al revés, en el segundo color
-    con_apoyo = [(k, f) for k, f in enumerate(frases) if x["apoyo"] and f["energia"] >= 3 and f["n"] % 2 == 1]
-    pista("apoyo", "Apoyo", "base", sorted((
-        {"desde": a, "hasta": b, "efecto": ids[q]["efecto"], "cuando": {"sonido": q}, "donde": ids[q]["donde"], "color": "segundo",
-         "tamano": ids[q]["tamano"], "fuerza": min(1.5, x["apoyo"] * ids[q]["intensidad"]), "sentido": -sentido(k)}
-        for k, f in con_apoyo for a0, b0, q in musica.tramos if q >= 0 and ids[q]["encendida"]
-        for a, b in [(max(a0, f["desde"]), min(b0, f["hasta"]))] if b - a > 0.05), key=lambda b: b["desde"]))
-
     for n, i in show.GOLPES.items():
         p, g = ids[i], x["golpes"][n]
         apagado = not any(g["fuerza"])  # el estilo no lo usa: si se prende a mano, que se vea
         fuerza, separa = ([0.5, 0.6, 0.7, 0.8, 0.9], [4, 4, 2, 2, 2]) if apagado else (g["fuerza"], g["separa"])
         pista(str(i), PARTS[i][0], p["papel"], [
             {"desde": f["desde"], "hasta": f["hasta"], "efecto": p["efecto"], "cuando": {"golpe": n, "separa": separa[f["energia"]]}, "donde": p["donde"],
-             "color": p["color"], "fuerza": min(1.5, fuerza[f["energia"]] * en_subida(f) * p["intensidad"]), "tamano": p["tamano"], "sentido": sentido(k)}
+             "color": p["color"], "fuerza": min(1.5, fuerza[f["energia"]] * empuje * en_subida(f) * (acompana(f) ** 2 if n == "agudo" else 1) * p["intensidad"]), "tamano": p["tamano"], "sentido": sentido(k)}
             for k, f in enumerate(frases) if fuerza[f["energia"]]], not p["encendida"])
 
     # un remate corto cada 8 compases, salvo donde ya viene un corte de sección

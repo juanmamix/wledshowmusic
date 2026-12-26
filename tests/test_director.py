@@ -108,12 +108,23 @@ class Composicion(unittest.TestCase):
         cortes = {f["hasta"] for f in M.frases if f["energia"] >= 3}
         self.assertTrue(all(b["hasta"] in cortes and abs(b["hasta"] - b["desde"] - 2 * M.periodo) < 0.01 for b in remates))
 
-    def test_la_segunda_frase_del_drop_suma_una_capa(self):
-        s = armar()
-        drop = [f for f in M.frases if f["tipo"] == "drop"]
-        hay = lambda f: any(f["desde"] <= b["desde"] < f["hasta"] for b in bloques(s, "apoyo"))
-        self.assertFalse(hay(drop[0]))
-        self.assertTrue(any(hay(f) for f in drop[1:]))
+    def test_donde_hay_bateria_manda_la_bateria(self):
+        for estilo in director.ESTILOS:
+            s = armar(estilo)
+            voz = lambda tipo: max(b["fuerza"] for f in M.frases if f["tipo"] == tipo for b in bloques(s, "3") if f["desde"] <= b["desde"] < f["hasta"])
+            bombo = min(b["fuerza"] for f in M.frases if f["tipo"] == "drop" for b in bloques(s, "0") if f["desde"] <= b["desde"] < f["hasta"])
+            self.assertGreater(bombo, 1.3 * voz("drop"), estilo)
+            self.assertGreater(voz("calma"), voz("drop"), f"{estilo}: sin batería, la melodía pasa adelante")
+
+    def test_la_luz_sube_en_cada_golpe(self):
+        drop = next(f for f in M.frases if f["tipo"] == "drop")
+        for estilo in director.ESTILOS:
+            c = Compositor({**CANCION, "armado": {"estilo": estilo, "semilla": 1, "energia": "normal"}}, CAPA)
+            for nombre, tira in (("bombo", 0), ("redoble", 1)):
+                luz = lambda t: c.render(t)[CAPA.dev == tira].max(axis=1).mean()
+                golpes = [g[0] for g in M.golpes[nombre] if drop["desde"] + 4 * M.periodo < g[0] < drop["hasta"] - 2 * M.periodo]
+                sube = [max(luz(t + x) for x in (0.01, 0.04, 0.07, 0.1)) > 1.2 * np.mean([luz(t - x) for x in (0.15, 0.11, 0.07)]) for t in golpes]
+                self.assertGreater(np.mean(sube), 0.7, (estilo, nombre))
 
     def test_menos_golpes_cuando_hay_menos_energia(self):
         separa = lambda e: {b["cuando"]["separa"] for f in M.frases if f["energia"] == e for b in bloques(armar(), "0") if f["desde"] <= b["desde"] < f["hasta"]}

@@ -7,7 +7,7 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Retardo:** en "Tiras y retardo", tocá Empezar y mové cada control hasta que el destello y el clic coincidan.
 - **Colores:** elegí un color principal y una de las tres paletas que sugiere. Las canciones nuevas ya vienen con una.
 - **Cada sonido:** tocá su nombre (Bombo, Sonido A) para cambiarle color, figura, lugar e intensidad, o apagarlo.
-- **Show clásico o nuevo:** arriba de todo en el panel de la canción. El nuevo trae 24 efectos por capas: en el panel de cada
+- **Show clásico o nuevo:** arriba de todo en el panel de la canción. El nuevo trae 26 efectos por capas: en el panel de cada
   sonido se elige Efecto, Tamaño y Dónde. Cada show guarda lo suyo, así que podés ir y volver.
 - **Como en la pared:** debajo de las pantallas. Muestra la luz ya mezclada en vez de cada LED. La distancia de las tiras a la
   pared se ajusta en "Tiras y retardo".

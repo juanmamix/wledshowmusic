@@ -152,6 +152,8 @@ class Musica:
                     i += FRASE
             for n, (a, b) in enumerate(zip(cortes, [*cortes[1:], float(s["end"])])):
                 out.append({"desde": a, "hasta": b, "tipo": s["type"], "energia": ENERGIA[s["type"]], "n": n, "de": len(cortes)})
+        for f in out:
+            f["ritmo"] = self._bateria(f)
         fuerza = [self._empuje(f) for f in out]
         # comparada con las demás del mismo tipo: un coro flojo baja, una estrofa fuerte sube. El drop y la calma no se discuten
         for f, x in zip(out, fuerza):
@@ -159,6 +161,11 @@ class Musica:
                 medio = float(np.median(fuerza))
                 f["energia"] += int(x > medio + 0.2 and f["tipo"] == "estrofa") - int(x < medio - 0.2)
         return out
+
+    def _bateria(self, f: dict) -> float:
+        """De 0 (no hay batería) a 1 (hay una base): con un bombo y un redoble por compás ya la hay."""
+        n = sum(f["desde"] - 0.05 <= g[0] < f["hasta"] - 0.05 and g[1] > 0.4 for c in ("bombo", "redoble") for g in self.golpes[c])
+        return min(1.0, n * self.periodo / max(0.1, f["hasta"] - f["desde"]) / 0.4)
 
     def _empuje(self, f: dict) -> float:
         fps = self.senales.fps

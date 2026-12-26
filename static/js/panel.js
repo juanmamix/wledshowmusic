@@ -110,7 +110,7 @@ export class Panel {
       sugerir();
       for (const b of shows) b.setAttribute('aria-pressed', b.dataset.show === ed.e.show);
       cShow.textContent = ed.e.show === 'nuevo' ? 'Manda la batería y la melodía acompaña; lo más fuerte se guarda para el drop. Lo que editaste en el clásico queda guardado.'
-        : 'Las figuras de siempre. El nuevo trae 24 efectos y guarda lo suyo aparte: podés ir y volver.';
+        : 'Las figuras de siempre. El nuevo trae 26 efectos y guarda lo suyo aparte: podés ir y volver.';
       cEstilo.hidden = ed.e.show !== 'nuevo';
       for (const b of estilos) b.setAttribute('aria-pressed', b.dataset.estilo === ed.e.armado.estilo);
       for (const b of energias) b.setAttribute('aria-pressed', b.dataset.energia === ed.e.armado.energia);

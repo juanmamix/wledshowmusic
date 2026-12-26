@@ -71,7 +71,7 @@ class Elegir(unittest.TestCase):
 
     def test_pistas_para_la_pagina(self):
         p = pistas(motor(show="nuevo", partes_nuevo={"0": {"efecto": "eco"}}).dibujo(ID))
-        self.assertEqual((p[0]["efecto"], p[0]["tamano"], p[0]["donde"], p[2]["encendida"]), ("eco", "normal", "tv", False))
+        self.assertEqual((p[0]["efecto"], p[0]["tamano"], p[0]["donde"], p[2]["encendida"]), ("eco", "normal", "tv", True))
         self.assertTrue(p[0]["golpes"] and any(x.get("tramos") for x in p))
         json.dumps(p)
         self.assertIn("figura", pistas(motor().dibujo(ID))[0])
@@ -156,7 +156,7 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         await c.start_server()
         self.addAsyncCleanup(c.close)
         e = await (await c.get("/api/state")).json()
-        self.assertEqual(len(e["efectos"]["lista"]), 24)
+        self.assertEqual(len(e["efectos"]["lista"]), 26)
         self.assertEqual(e["efectos"]["lista"]["cometa"], {"nombre": "Cometa", "grupo": "melodia"})
         self.assertEqual(set(e["efectos"]["tamanos"]), {"suave", "normal", "fuerte"})
 

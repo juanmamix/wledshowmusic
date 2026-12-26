@@ -18,10 +18,11 @@ from .salida import consumo
 from .musica import Musica
 from .score import PARTS
 
-HACER_LUGAR, VUELVE = 0.65, 0.15  # cuánto baja lo de atrás en un golpe, y en cuántos segundos vuelve
+HACER_LUGAR, VUELVE = 0.8, 0.28  # cuánto baja lo de atrás en un golpe, y en cuántos segundos vuelve
 FRENTE = ("acento", "transicion")
 ABREN = ("0", "1", "remate")  # las pistas que piden lugar: bombo, redoble y remates
 MUESTRAS = 14  # cuadros por frase para nivelar, como mucho
+SUBE = (1.0, 1.0, 1.0, 0.9, 1.4)  # cuánto puede reforzar a la melodía el nivelado, por energía: más, y taparía a los golpes
 LLENO, COBERTURA = 0.4, 0.65  # desde cuánta luz cuenta como prendido, y cuánta pantalla puede estarlo
 
 _NIVELES: dict[str, list[float]] = {}  # se arma de nuevo en cada retoque: nivelar es lo que más tarda
@@ -87,7 +88,7 @@ class Compositor:
                     continue
                 t = np.linspace(f["desde"], f["hasta"], n + 2)[1:-1] + np.linspace(0, self.periodo, n)
                 luz = np.mean([self.render(float(x)).max(axis=1).mean() for x in t])
-                self.maestro[i] = float(np.clip(self.maestro[i] * f["luz"] / max(0.01, luz), 0.25, 1.9))
+                self.maestro[i] = float(np.clip(self.maestro[i] * f["luz"] / max(0.01, luz), 0.25, SUBE[f["energia"]]))
         self.limites = limites
 
     # ---------- estado en el tiempo ----------

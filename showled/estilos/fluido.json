@@ -28,25 +28,25 @@
  },
  "golpes": {
   "bombo": {
-   "efectos": ["eco", "explosion"],
+   "efectos": ["explosion", "eco"],
    "donde": "tv",
    "papel": "base",
-   "separa": [0, 0, 4, 2, 2],
-   "fuerza": [0, 0, 0.45, 0.55, 0.65]
+   "separa": [0, 2, 1, 1, 1],
+   "fuerza": [0, 0.4, 0.6, 0.7, 0.8]
   },
   "redoble": {
    "efectos": ["latigazo"],
    "donde": "monitor",
    "papel": "acento",
-   "separa": [0, 0, 0, 4, 2],
-   "fuerza": [0, 0, 0, 0.4, 0.5]
+   "separa": [0, 0, 1, 1, 1],
+   "fuerza": [0, 0, 0.6, 0.75, 0.85]
   },
   "platillos": {
-   "efectos": ["portazo"],
+   "efectos": ["pasos"],
    "donde": "monitor",
    "papel": "acento",
-   "separa": [0, 0, 0, 0, 0],
-   "fuerza": [0, 0, 0, 0, 0]
+   "separa": [0, 0, 1, 0.5, 0.5],
+   "fuerza": [0, 0, 0.25, 0.3, 0.35]
   },
   "agudo": {
    "efectos": ["eco"],
@@ -57,8 +57,8 @@
   }
  },
  "remate": [],
- "apoyo": 0.45,
  "dialogo": true,
  "apagon": false,
- "estallido": null
+ "estallido": null,
+ "melodia": 0.6
 }
