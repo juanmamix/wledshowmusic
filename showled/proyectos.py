@@ -359,16 +359,17 @@ class Proyectos:
         d, datos = self._uno(id)
         if self._ritmo(datos):
             return
-        cancion, bateria, medido = str(d / datos["cancion"]), None, None
+        cancion, bateria, voz, medido = str(d / datos["cancion"]), None, None, None
         if datos["duracion"] <= ritmo.LARGA:
             y = analysis.decode(cancion, audio.ffmpeg_path())
-            guardada = separador.rutas(self.cache / datos["huella"])["bateria"]
-            if guardada.exists():
-                bateria = analysis.decode(str(guardada), audio.ffmpeg_path())
+            guardadas = separador.rutas(self.cache / datos["huella"])
+            if guardadas["bateria"].exists():
+                bateria, voz = (analysis.decode(str(guardadas[k]), audio.ffmpeg_path()) if guardadas[k].exists() else None for k in ("bateria", "voz"))
             elif separador.available():
-                bateria = separador.separate(cancion, audio.ffmpeg_path(), progreso)["drums"]
+                pistas = separador.separate(cancion, audio.ffmpeg_path(), progreso)
+                bateria, voz = pistas["drums"], pistas["vocals"]
             progreso("Midiendo el ritmo")
-            medido = ritmo.analizar(y, bateria)
+            medido = ritmo.analizar(y, bateria, voz)
         self.cache.mkdir(parents=True, exist_ok=True)
         _escribir(self._ruta_ritmo(datos), {"version": ritmo.VERSION, "bateria": bateria is not None, "ritmo": medido})
 

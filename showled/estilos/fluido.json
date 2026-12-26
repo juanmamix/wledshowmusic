@@ -54,6 +54,13 @@
    "papel": "acento",
    "separa": [4, 4, 4, 4, 4],
    "fuerza": [0.4, 0.45, 0.5, 0.5, 0.5]
+  },
+  "snare2": {
+   "efectos": ["salto"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [0, 0, 1, 1, 1],
+   "fuerza": [0, 0, 0.45, 0.55, 0.65]
   }
  },
  "remate": [],

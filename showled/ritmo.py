@@ -6,9 +6,9 @@ mejor explica todos los ataques del tema y después se mira qué suena en cada s
 from __future__ import annotations
 
 import numpy as np
-from scipy.signal import find_peaks, stft
+from scipy.signal import butter, find_peaks, sosfiltfilt, stft
 
-VERSION = 1  # subir cuando cambie cómo se mide: se vuelve a medir solo
+VERSION = 2  # subir cuando cambie cómo se mide: se vuelve a medir solo
 SR = 22050
 PASO = 110               # 5 ms por cuadro
 FPS = SR / PASO
@@ -21,6 +21,12 @@ LARGA = 900.0            # más que esto es una mezcla: cada tema trae su tempo 
 CICLO = 32               # semicorcheas de dos compases: lo que suele repetirse una batería
 SALTO = 0.35             # cuánto tiene que cambiar el volumen para ser un corte de sección
 CERCA = 0.03             # segundos que un ataque se puede apartar de su semicorchea
+NIVELES = {"grave": (45, 110), "cuerpo": (180, 400), "chasquido": (1500, 5000)}  # Hz: bombo, caja del redoblante y su ruido
+HUECO = (-15.0, -3.0)    # dB bajo lo más fuerte: ahí se busca la separación entre los bombos y lo demás
+SUBE = 6.0               # dB que tiene que crecer una banda para que sea un golpe y no la cola del anterior
+ZONA, BAJA = 6.0, 14.0   # segundos a cada lado con los que se compara un golpe, y cuántos dB puede bajar una parte entera
+VOZ = (200, 4000)
+CORTE_VOZ = 12.0         # dB que sube la voz en un golpe de voz: antes había casi silencio
 
 
 def _bandas(y: np.ndarray) -> dict[str, np.ndarray]:
@@ -153,10 +159,109 @@ def _golpes(v: np.ndarray, e: np.ndarray, g: np.ndarray, minimo_fuera: float = 0
     return [[round(t, 3), round(f, 3)] for t, f in sorted(out)]
 
 
-def analizar(y: np.ndarray, bateria: np.ndarray | None = None) -> dict | None:
-    """{"tempo", "beats", "downbeat", "medio_tiempo", "bateria", "kicks", "snares", "hats"}, o nada si no hay un pulso parejo.
+def _nivel(y: np.ndarray, banda: tuple[float, float]) -> np.ndarray:
+    """Volumen de una banda en dB, cada 5 ms."""
+    x = sosfiltfilt(butter(4, banda, "band", fs=SR, output="sos"), y)
+    suma = np.r_[0, np.cumsum(x ** 2)]
+    centro = np.arange(0, len(y), PASO)
+    medio = SR // 90 if banda[0] < 100 else SR // 250  # en los graves, una vuelta entera de la onda: si no, el volumen tiembla
+    a, b = np.clip(centro - medio, 0, len(y)), np.clip(centro + medio, 0, len(y))
+    return 10 * np.log10((suma[b] - suma[a]) / np.maximum(1, b - a) + 1e-12)
+
+
+def _alrededor(e: np.ndarray, i: np.ndarray, a: int, b: int, junta=np.max) -> np.ndarray:
+    return junta([e[np.clip(i + k, 0, len(e) - 1)] for k in range(a, b)], axis=0)
+
+
+def _separa(x: np.ndarray) -> float:
+    """El volumen que divide a los golpes propios de una banda de lo que solo se cuela en ella.
+
+    Los bombos de un tema suenan casi todos igual: forman un grupo arriba, con un hueco abajo.
+    """
+    tope = np.percentile(x, 95)
+    borde = np.arange(HUECO[0], HUECO[1] - 2, 0.5)
+    cuantos = np.array([((x >= tope + b) & (x < tope + b + 3)).sum() for b in borde])
+    vacios = borde[cuantos == cuantos.min()]
+    return float(tope + vacios[len(vacios) // 2] + 1.5)
+
+
+def _en_su_zona(x: np.ndarray, cuando: np.ndarray) -> np.ndarray:
+    """Los volúmenes como si cada parte del tema sonara tan fuerte como la que más: hay bombos más bajos en una estrofa.
+
+    Con un tope: donde no hay ningún bombo, lo más fuerte es lo que se cuela de otro golpe.
+    """
+    tope = np.percentile(x, 95)
+    cerca = [x[np.abs(cuando - t) < ZONA] for t in cuando]
+    aca = np.array([np.percentile(v, 95) if len(v) >= 12 else tope for v in cerca])
+    return x + np.where(aca >= tope - BAJA, tope - aca, 0)
+
+
+def _repite(cuales: np.ndarray, donde: np.ndarray, de: np.ndarray) -> np.ndarray:
+    """De los golpes `de` que caen en ese lugar del compás en las frases cercanas, qué parte está en `cuales`."""
+    n = max(donde.max(initial=0), de.max(initial=0)) // 16 + 1
+    si, todos = np.zeros((n, 16)), np.zeros((n, 16))
+    np.add.at(si, (cuales // 16, cuales % 16), 1)
+    np.add.at(todos, (de // 16, de % 16), 1)
+    junta = lambda x: np.array([x[max(0, k - 8):k + 9].sum(axis=0) for k in range(n)])
+    si, todos = junta(si), junta(todos)
+    return np.where(todos >= 4, si / np.maximum(1, todos), 0)[donde // 16, donde % 16]
+
+
+def _separados(E: dict, bateria: np.ndarray, g: np.ndarray) -> dict[str, list]:
+    """Bombo y redoblante de cada ataque, mirando cuánto suena cada banda y no solo cuánto sube.
+
+    Un bombo también hace ruido arriba y un redoblante también tiene graves: por eso no alcanza con que la banda ataque.
+    """
+    cuando, _ = _ataques(np.max([E["kicks"], E["snares"]], axis=0), 0.2)
+    if len(cuando) < 12:
+        return {"kicks": [], "snares": []}
+    i = np.round(cuando * FPS).astype(int)
+    cual = np.abs(g[:, None] - cuando).argmin(axis=0)  # en qué semicorchea cae cada ataque
+    fuerte, crece = {}, {}
+    for n, banda in NIVELES.items():
+        e = _nivel(bateria, banda)
+        fuerte[n] = _alrededor(e, i, 1, 15)
+        crece[n] = fuerte[n] - _alrededor(e, i, -8, 4, np.min)
+    bombo = (_en_su_zona(fuerte["grave"], cuando) >= _separa(fuerte["grave"])) & (crece["grave"] >= SUBE)
+    ruido = fuerte["chasquido"] - np.percentile(fuerte["chasquido"], 95)
+    caja = fuerte["cuerpo"] >= max(_separa(fuerte["cuerpo"]), np.percentile(fuerte["cuerpo"], 95) - 7)
+    lugar = g[cual]
+    # el chasquido de un bombo se parece a un redoblante: juntos solo valen si en ese lugar del compás se repite
+    encima = bombo & (ruido >= -6)
+    redoble = (crece["chasquido"] >= SUBE) & np.where(bombo, encima & (_repite(cual[encima], cual, cual[bombo]) >= 0.7), (ruido >= -8) & caja)  # sin cuerpo es un platillo
+    t = np.where(np.abs(lugar - cuando) <= CERCA, lugar, cuando)  # lo que cae entre semicorcheas queda donde suena
+    fuerza = lambda x: np.clip(1 + (x - np.percentile(x, 95)) / 20, 0.3, 1)
+    junta = lambda si, f: [[round(float(a), 3), round(float(b), 3)] for a, b in zip(t[si], f[si])]
+    return {"kicks": junta(bombo, fuerza(fuerte["grave"])), "snares": junta(redoble, fuerza(fuerte["chasquido"]))}
+
+
+def _golpes_de_voz(voz: np.ndarray, g: np.ndarray) -> list[list[float]]:
+    """El "snare 2": una voz cortada que entra de golpe, fuerte, y vuelve en el mismo lugar del compás.
+
+    Se busca en la pista de voz y no en los ataques de la batería: muchas veces suena sola.
+    """
+    e = np.maximum(_nivel(voz, VOZ), -70)
+    tope = np.percentile(e, 95)
+    if tope < -45:  # no hay voz: lo que queda es resto de la separación
+        return []
+    i = find_peaks(e[8:] - e[:-8], height=CORTE_VOZ, distance=int(0.07 * FPS))[0] + 4
+    nivel, antes = _alrededor(e, i, 0, 24), _alrededor(e, i, -14, -4, np.mean)
+    i = i[(nivel >= tope - 9) & (nivel - antes >= CORTE_VOZ)]
+    lejos = np.abs(g[:, None] - i / FPS)
+    cual = lejos.argmin(axis=0)[lejos.min(axis=0, initial=9) <= 2 * CERCA]  # una voz entra más de a poco que un golpe
+    hay = np.zeros((len(g) // 16 + 1, 16))
+    hay[cual // 16, cual % 16] = 1
+    vuelve = np.zeros_like(hay)
+    for k in range(len(hay)):  # alcanza con que se repita hacia un lado: así no se pierden ni la primera vez ni la última
+        vuelve[k] = np.maximum(*(x.mean(axis=0) if len(x) >= 8 else np.zeros(16) for x in (hay[max(0, k - 8):k + 1], hay[k:k + 9])))
+    return [[round(float(g[c]), 3), 1.0] for c in np.unique(cual) if vuelve[c // 16, c % 16] >= 0.5]
+
+
+def analizar(y: np.ndarray, bateria: np.ndarray | None = None, voz: np.ndarray | None = None) -> dict | None:
+    """{"tempo", "beats", "downbeat", "medio_tiempo", "bateria", "kicks", "snares", "hats", "snares2"}, o nada si no hay un pulso parejo.
 
     bateria: la pista separada, si está. Sin ella, los graves de la melodía ensucian el bombo.
+    voz: también separada. Con ella aparece el "snare 2": un golpe de voz que forma parte del ritmo.
     """
     y = np.asarray(y, dtype=float)
     duracion = len(y) / SR
@@ -177,8 +282,12 @@ def analizar(y: np.ndarray, bateria: np.ndarray | None = None) -> dict | None:
     entre = lambda a, b: (suma[np.clip(b, 0, n)] - suma[np.clip(a, 0, n)]) / np.maximum(1, np.clip(b, 0, n) - np.clip(a, 0, n))
     salto = np.abs(entre(en, en + dos) - entre(en - dos, en))
     uno, medio = _uno(V, np.where(salto > SALTO, salto, 0) ** 2)
+    golpes = {k: _golpes(V[k], E[k], g) for k in BANDAS}
+    if bateria is not None:
+        golpes.update(_separados(E, np.asarray(bateria, dtype=float), g))
     return {"tempo": round(bpm, 2), "beats": [round(float(x), 3) for x in g[uno % 4::4]], "downbeat": uno // 4, "medio_tiempo": bool(medio),
-            "bateria": bateria is not None, **{k: _golpes(V[k], E[k], g) for k in BANDAS}}
+            "bateria": bateria is not None, **golpes,
+            "snares2": [] if voz is None else _golpes_de_voz(np.asarray(voz, dtype=float), g)}
 
 
 def aplicar(cancion: dict) -> dict:
@@ -203,9 +312,9 @@ def aplicar(cancion: dict) -> dict:
         slots.append(round(antes, 3))
     a_mano = cancion.get("golpes") or {}
     golpes = {}
-    for k in BANDAS:
+    for k in (*BANDAS, "snares2"):
         puestos = np.array([x[0] for x in (a_mano.get(k) or {}).get("agregados", [])])
-        golpes[k] = [h for h in r[k] if np.abs(puestos - h[0]).min(initial=9) > 0.07]
+        golpes[k] = [h for h in r.get(k, []) if np.abs(puestos - h[0]).min(initial=9) > 0.07]
     medio = cancion.get("medio_tiempo")
     sonidos = [{**c, "desde": cerca(np.array(slots), c["desde"]), "hasta": cerca(np.array([*slots, cancion["duration"]]), c["hasta"])}
                for c in cancion.get("sonidos") or []]

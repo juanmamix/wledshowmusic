@@ -10,7 +10,7 @@ from . import ritmo
 from .score import VOCES, ScoreRenderer
 from .senales import Senales
 
-CLASES = {"bombo": "kicks", "redoble": "snares", "platillos": "hats", "agudo": "highs"}
+CLASES = {"bombo": "kicks", "redoble": "snares", "platillos": "hats", "agudo": "highs", "snare2": "snares2"}
 CORTO = 3   # medios pulsos: menos que esto es un cambio que no se llega a ver
 FRASE = 32  # pulsos: 8 compases
 ENERGIA = {"calma": 0, "intro": 1, "final": 0, "estrofa": 2, "subida": 2, "coro": 3, "drop": 4}

@@ -66,11 +66,11 @@ def colores(principal: str, tipo: str = "acento") -> dict:
     P, V, M, A = _base(principal)
     claro = lambda c, k: _mezcla(c, BLANCO, k)
     if tipo == "unico":
-        partes = [claro(P, .45), BLANCO, claro(P, .65), P, P, claro(P, .3), tuple(.6 * v for v in P), claro(P, .8), claro(P, .15)]
+        partes = [claro(P, .45), BLANCO, claro(P, .65), P, P, claro(P, .3), tuple(.6 * v for v in P), claro(P, .8), claro(P, .15), claro(P, .5)]
     elif tipo == "contraste":
-        partes = [A, BLANCO, V, P, A, V, M, BLANCO, M]
+        partes = [A, BLANCO, V, P, A, V, M, BLANCO, M, claro(A, .5)]
     elif tipo == "acento":
-        partes = [A, BLANCO, claro(P, .6), P, V, claro(P, .35), claro(V, .35), claro(A, .3), M]
+        partes = [A, BLANCO, claro(P, .6), P, V, claro(P, .35), claro(V, .35), claro(A, .3), M, V]
     else:
         raise ValueError("Paleta desconocida")
     return {"partes": partes, "principal": P, "segundo": V, "fondo": tuple(.5 * v for v in P)}

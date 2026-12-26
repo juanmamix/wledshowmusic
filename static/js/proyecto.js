@@ -37,9 +37,9 @@ export async function proyecto(id, estado) {
   const solo = {
     parte: null, oye: 'suyo', estado: '',
     opciones(i) {
-      const golpe = i < 3 || i === 7;
-      return [['suyo', golpe ? (i < 3 ? 'La batería sola' : 'La música sin batería') : 'Solo este sonido'], ['todo', 'La canción entera'],
-        ...(c.pistas_audio.length ? Object.entries(PISTAS).filter(([k]) => i >= 3 || k !== 'bateria') : [])];
+      const suyo = i < 3 ? 'La batería sola' : { 7: 'La música sin batería', 9: 'La voz sola' }[i] || 'Solo este sonido';
+      return [['suyo', suyo], ['todo', 'La canción entera'],
+        ...(c.pistas_audio.length ? Object.entries(PISTAS).filter(([k]) => k !== (i < 3 ? 'bateria' : i === 9 && 'voz')) : [])];
     },
     poner(parte) { this.parte = parte; if (parte < 3 && this.oye === 'bateria') this.oye = 'suyo'; this.aplicar(); this.pedir(); },
     oir(que) { this.oye = que; this.aplicar(); this.pedir(); },

@@ -1,6 +1,6 @@
 // Corregir lo que detectó el análisis: golpes sueltos y qué sonido suena en cada tramo.
 // Todas modifican la edición `e` que reciben, en el formato de showled/edicion.py.
-export const CLASES = { 0: 'kicks', 1: 'snares', 2: 'hats', 7: 'highs' };
+export const CLASES = { 0: 'kicks', 1: 'snares', 2: 'hats', 7: 'highs', 9: 'snares2' };
 const JUNTOS = 0.02;
 
 /** golpes: los que se ven ahora, [[t, fuerza]]. viejo: el que se saca o se mueve; t: dónde queda, o null si se saca. */

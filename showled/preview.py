@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from . import analysis, stems
 from .layout import Layout, default_sides
 from .render import THEMES, TYPES
-from .score import PARTS, ScoreRenderer
+from .score import GOLPES, PARTS, ScoreRenderer
 from .server import DEFAULT_CONFIG, clean_config
 from .sources import ffmpeg_path
 
@@ -66,6 +66,11 @@ def led_points(layout: Layout, rects, out: float = 7.0) -> np.ndarray:
         py = y - out + (1 - v) * (h + 2 * out)
         pts.append(np.stack([px, py], axis=1))
     return np.concatenate(pts)
+
+
+def _partes(song: dict) -> list:
+    """Las que puede tener ese show: el "snare 2" está solo cuando se midió la base rítmica."""
+    return [p for i, p in enumerate(PARTS) if GOLPES.get(i) != "snares2" or "snares2" in song]
 
 
 class Painter:
@@ -132,7 +137,7 @@ class Painter:
         step = 0.04
         times = np.arange(0, dur, step)
         rows = np.array([score.levels(float(t)) for t in times]).T
-        for k, (name, _, color) in enumerate(PARTS):
+        for k, (name, _, color) in enumerate(_partes(song)):
             y = 30 + k * 20
             rgb = tuple(int(255 * c) for c in color)
             for t, v in zip(times, rows[k]):
@@ -151,7 +156,7 @@ class Painter:
                fill=tuple(min(255, c + 60) for c in SECTION_COLORS[section["type"]]))
         # leyenda: cada figura con su color, encendida cuando suena
         if self.score:
-            for k, ((name, place, color), level) in enumerate(zip(PARTS, self.score.levels(t))):
+            for k, ((name, place, color), level) in enumerate(zip(_partes(song), self.score.levels(t))):
                 col, row = k % 4, k // 4
                 x, y = 400 + col * 212, 420 + row * 43
                 level = float(np.clip(level, 0, 1))

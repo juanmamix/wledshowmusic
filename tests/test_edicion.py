@@ -29,9 +29,9 @@ class Limpiar(unittest.TestCase):
         nan = float("nan")
         malas = [{"secciones": []}, {"secciones": [{"start": nan, "type": "drop"}]}, {"compas": 4}, {"compas": "x"},
                  {"paleta": {"principal": "violeta", "tipo": "acento"}}, {"paleta": {"principal": "#8a2be2", "tipo": "x"}},
-                 {"partes": {"9": {}}}, {"partes": {"0": {"figura": "x"}}}, {"partes": {"0": {"donde": "techo"}}},
+                 {"partes": {"10": {}}}, {"partes": {"0": {"figura": "x"}}}, {"partes": {"0": {"donde": "techo"}}},
                  {"partes": {"0": {"color": "red"}}}, {"partes": {"0": {"intensidad": nan}}}, {"partes": []},
-                 {"notas": [{**NOTA, "hasta": 9}]}, {"notas": [{**NOTA, "parte": 9}]}, {"notas": ["x"]},
+                 {"notas": [{**NOTA, "hasta": 9}]}, {"notas": [{**NOTA, "parte": 10}]}, {"notas": ["x"]},
                  {"notas": [{**NOTA, "dibujo": {"efecto": "x", "tiras": []}}]},
                  {"notas": [{**NOTA, "dibujo": {"efecto": "fijo", "tiras": [{"#ff0000": "a-b"}]}}]}, [], None]
         for m in malas:
