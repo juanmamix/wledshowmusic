@@ -15,7 +15,7 @@ import numpy as np
 PIEZAS = {
     "forma": {"vuelta": "Bloque que da la vuelta", "enfrentados": "Dos bloques enfrentados", "espejo": "Espejo por los dos costados",
               "arco": "Arco por arriba", "vertical": "De abajo a arriba", "horizontal": "De lado a lado",
-              "cruza": "Cruza las dos pantallas", "pantallas": "Una pantalla y la otra", "onda": "Onda", "chispas": "Chispas", "bruma": "Bruma"},
+              "cruza": "Cruza las dos pantallas", "pantallas": "Una pantalla y la otra", "onda": "Onda", "chispas": "Chispas", "bruma": "Bruma", "velas": "Velas"},
     "desde": {"inicio": "El principio", "fin": "El final", "medio": "El medio", "puntas": "Las puntas"},
     "lados": {"todos": "Todo el marco", "arriba_abajo": "Arriba y abajo", "costados": "Los costados", "arriba": "Arriba", "abajo": "Abajo", "dibujo": "Donde yo dibuje"},
     "mov": {"avanza": "Avanza", "vaiven": "Va y viene", "crece": "Crece", "sigue": "Sigue al sonido", "lleva": "Lo lleva la nota",
@@ -222,6 +222,23 @@ def _recorrido(capa: dict, L, zona, invertir: bool):
     return c, circular, entra
 
 
+def _velas(L, x: float) -> np.ndarray:
+    """Una vela cada cuatro LEDs, cada una con su vaivén y fundida con las de al lado. x: vueltas dadas."""
+    if "_velas" not in L.__dict__:
+        azar, mechas = np.random.default_rng(11), []
+        for n in L.counts:
+            cuantas = max(1, round(n / 4))
+            lugar = np.arange(n) / n * cuantas
+            una = lugar.astype(int)
+            mechas.append((azar.random((4, cuantas)), una, (una + 1) % cuantas, _suave(lugar - una)))
+        L.__dict__["_velas"] = mechas
+    out = []
+    for (f1, d1, f2, d2), una, otra, pasa in L.__dict__["_velas"]:
+        v = 0.8 + 0.14 * np.sin(2 * np.pi * (x * (0.7 + 0.6 * f1) + d1)) + 0.06 * np.sin(2 * np.pi * (x * (1.6 + 0.8 * f2) + d2))
+        out.append(v[una] * (1 - pasa) + v[otra] * pasa)
+    return np.concatenate(out)
+
+
 def _movimiento(capa: dict, c, circular: bool, q: float, vez: int, w: float, m: Momento, estrobos: bool):
     mov, borde = capa["mov"], capa["borde"]
     dif = (lambda x: (c - x + 0.5) % 1 - 0.5) if circular else (lambda x: c - x)
@@ -286,6 +303,8 @@ def _capa(capa: dict, L, zona, m: Momento, tamano: str, estrobos: bool):
     if capa["forma"] == "bruma":
         x = m.t / m.periodo / max(1, capa["pulsos"])
         a = (0.5 + 0.5 * np.sin(2 * np.pi * (L.x * 0.9 + L.v * 0.35 - x)) * np.sin(2 * np.pi * (L.ang * 2 + x * 0.74))) * zona
+    elif capa["forma"] == "velas":
+        a = _velas(L, m.t / m.periodo / max(1, capa["pulsos"])) * zona
     elif capa["forma"] == "chispas":  # brasas de tres LEDs, cada una a su ritmo
         grupo = np.arange(L.n) // 3
         azar = np.random.default_rng(7).random((grupo[-1] + 1, 2))
@@ -378,6 +397,7 @@ DE_FABRICA = {
     "sube_baja": _efecto("Sube y baja", "wubs", _c("vertical", "vaiven", ancho=0.4, pulsos=4, mueve={"ancho": {"con": "propio", "cuanto": 0.2}})),
     "pendulo": _efecto("Péndulo", "wubs", _c("cruza", "vaiven", ancho=0.36, pulsos=4, estela=0.5, mueve={"ancho": {"con": "propio", "cuanto": 0.15}})),
     "mitades": _efecto("Mitades", "wubs", _c("horizontal", "salta", ancho=0.5, pulsos=1, color="dos", mueve={"fuerza": {"con": "propio", "cuanto": 0.3}}, fuerza=0.7)),
+    "latido": _efecto("Latido", "wubs", _c("horizontal", "sigue", desde="medio", lados="abajo", ancho=1)),
     "mordida": _efecto("Mordida", "wubs", _c("horizontal", "sigue", desde="puntas", lados="arriba_abajo", ancho=0.95, borde="neto")),
     # melodía: se desplazan
     "cometa": _efecto("Cometa", "melodia", _c("enfrentados", "avanza", borde="cola", ancho=0.75, pulsos=4, mueve={"ancho": {"con": "propio", "cuanto": 0.15}})),
@@ -389,6 +409,7 @@ DE_FABRICA = {
     "brasas": _efecto("Brasas", "fondos", _c("chispas", "quieto", ancho=0.35, pulsos=8, fuerza=0.7)),
     "aurora": _efecto("Aurora", "fondos", _c("bruma", "quieto", pulsos=32, fuerza=0.7)),
     "horizonte": _efecto("Horizonte", "fondos", _c("espejo", "sigue", ancho=0.3, fuerza=0.6, mueve={"ancho": {"con": "volumen", "cuanto": 0.15}})),
+    "velas": _efecto("Velas", "fondos", _c("velas", "quieto", pulsos=16, fuerza=0.4)),
     # transiciones
     "carga": _efecto("Carga", "transiciones",
                      _c("espejo", "crece", ancho=1, pulsos=0, fuerza=0.45, color="a_blanco"),

@@ -3,11 +3,12 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from apoyo import FIGURAS, REFERENCIA, analisis, tema_corto, tiempos
 
-from showled import importar
+from showled import importar, ritmo, stems, visible
 from showled.config import DEFAULT_CONFIG
 from showled.layout import Layout
 from showled.proyectos import Proyectos, nombre_de_carpeta
@@ -53,6 +54,21 @@ class ConProyectos(unittest.TestCase):
 
     def visibles(self):
         return sorted(d.name for d in self.raiz.iterdir())
+
+    def test_mide_lo_que_se_ve_una_sola_vez(self):
+        with mock.patch.object(stems, "available", return_value=False):
+            self.assertTrue(self.p.cargar(self.id)["falta_ritmo"])
+            self.p.medir_ritmo(self.id)
+            c = self.p.cargar(self.id)
+            self.assertFalse(c["falta_ritmo"])
+            self.assertAlmostEqual(len(c["visible"]["todo"]) / c["visible"]["fps"], c["duration"], delta=0.2)
+            with mock.patch.object(visible, "VERSION", visible.VERSION + 1), mock.patch.object(ritmo, "analizar") as otra_vez:
+                self.assertTrue(self.p.cargar(self.id)["falta_ritmo"])
+                self.p.medir_ritmo(self.id)
+                self.assertFalse(self.p.cargar(self.id)["falta_ritmo"])
+                otra_vez.assert_not_called()  # el ritmo ya estaba medido: no se repite
+        self.p.borrar(self.id)
+        self.assertEqual([f.name for f in self.p.cache.glob("*-visible.json")], [])
 
     def test_crear_deja_todo_en_su_carpeta(self):
         d = self.raiz / "Tema"

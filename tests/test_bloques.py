@@ -6,7 +6,7 @@ import test_servidor
 from apoyo import analisis
 from test_efectos import CAPA
 
-from showled import edicion, show
+from showled import edicion, show, visible
 from showled.compositor import Compositor
 
 BASE = {"efecto": "explosion", "cuando": {"cada": 1}, "donde": "las dos", "color": "blanco", "fuerza": 1}
@@ -82,6 +82,20 @@ class EnElShow(unittest.TestCase):
             hay = [(p["id"], b["desde"], b["hasta"], b["efecto"]) for p in c.show["pistas"] for b in p["bloques"] if b["trabado"]]
             self.assertCountEqual(hay, [("0", self.drop["desde"], self.drop["desde"] + 4, "explosion"), ("mios_a", 3, 8, "cometa")])
             self.assertIsNone(c.activo(next(p for p in c.pistas if p["id"] == "fondo"), 10))
+
+    def test_lo_que_no_se_ve_y_lo_puesto_a_mano(self):
+        """Trabar no se saltea el corte del espectrograma; lo agregado en Míos, o repetido al ritmo, se ve siempre."""
+        a = self.drop["desde"]
+        nada = {**self.cancion, "visible": {"fps": 50, **{b: [0] * int(self.cancion["duration"] * 50) for b in (*visible.BANDAS, "cubre")}}}
+        c = Compositor(nada, CAPA)
+        trabados = [{**b, "id": f"t{p['id']}{k}", "pista": p["id"]} for p in c.auto for k, b in enumerate(p["bloques"])]
+        d = Compositor({**nada, "bloques": show.propios(trabados, nada["duration"])}, CAPA)
+        for t in np.arange(1, nada["duration"], 3.1):
+            np.testing.assert_allclose(d.render(t), c.render(t), atol=1e-9)
+        for uno in (mio("mios_a", a, a + 4, cuando={"una": True}, efecto="cometa"), mio("3", a, a + 4)):
+            d = Compositor({**nada, "bloques": [{**uno, "tamano": "normal", "sentido": 1}]}, CAPA)
+            self.assertGreater(max(d.render(t).max() for t in np.arange(a, a + 3, 0.1)), 0.4)
+        self.assertEqual({p["id"] for p in c.auto} | set(show.MIAS), set(show.PISTAS))  # si el director suma una pista, que se pueda editar
 
     def test_un_pedazo_sigue_por_donde_iba(self):
         carga = next(b for p in self.c.auto if p["id"] == "transicion" for b in p["bloques"] if b["efecto"] == "carga")

@@ -19,24 +19,15 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from scipy.signal import stft
 
-SR = 44100
-CPS = 100  # columnas por segundo
-F_MIN, F_MAX, FILAS = 30.0, 16000.0, 480
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from showled.visible import CPS, F_MAX, F_MIN, FILAS, SR, decibeles, frecuencias, techo
+
 RANGO_DB = 60
-REALCE = 3.0  # dB por octava: la música pierde energía hacia los agudos y sin esto no se verían
-# ventana larga en graves (separa notas), corta en agudos (separa golpes)
-VENTANAS = (8192, 4096, 1536)
-CORTES = (160, 900)  # Hz donde se pasa de una a otra, fundidas a lo largo de una octava para que no quede un escalón
 MARCAS_HZ = (30, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000)
 # paleta "magma": la luminosidad siempre sube, así que más claro es siempre más fuerte
 MAGMA = ((0, 0, 4), (20, 14, 54), (59, 15, 112), (100, 26, 128), (140, 41, 129), (183, 55, 121),
          (222, 73, 104), (247, 112, 92), (254, 159, 109), (254, 207, 146), (252, 253, 191))
-
-
-def frecuencias() -> np.ndarray:
-    return np.geomspace(F_MIN, F_MAX, FILAS)
 
 
 def leer(archivo: Path) -> np.ndarray:
@@ -44,34 +35,8 @@ def leer(archivo: Path) -> np.ndarray:
     return np.frombuffer(subprocess.run(cmd, capture_output=True, check=True).stdout, dtype=np.float32)
 
 
-def decibeles(y: np.ndarray) -> np.ndarray:
-    """[fila, columna] en dB; la fila 0 es la más grave. La columna c está centrada en c / CPS segundos."""
-    f_sal = frecuencias()
-    out = np.zeros((FILAS, int(len(y) / SR * CPS) + 1), dtype=np.float32)
-    # cuánto pesa cada ventana en cada fila
-    pasa = [np.clip(np.log2(f_sal / c) + 0.5, 0, 1) for c in CORTES]
-    pesos = (1 - pasa[0], pasa[0] * (1 - pasa[1]), pasa[1])
-    for n, peso in zip(VENTANAS, pesos):
-        f, _, z = stft(y, SR, nperseg=n, noverlap=n - SR // CPS, nfft=max(n, 4096), boundary="zeros", padded=True)
-        mag = np.abs(z)
-        cols = np.clip(np.arange(out.shape[1]), 0, mag.shape[1] - 1)
-        for i in np.flatnonzero(peso):
-            # en agudos una fila abarca varias frecuencias: se queda con la más fuerte
-            a, b = np.searchsorted(f, [f_sal[i] * 2 ** (-0.5 / 53), f_sal[i] * 2 ** (0.5 / 53)])
-            if b - a >= 2:
-                fila = mag[a:b].max(axis=0)
-            else:
-                k = np.clip(np.searchsorted(f, f_sal[i]), 1, len(f) - 1)
-                p = (f_sal[i] - f[k - 1]) / (f[k] - f[k - 1])
-                fila = mag[k - 1] * (1 - p) + mag[k] * p
-            out[i] += peso[i] * fila[cols]
-    db = 20 * np.log10(out + 1e-9)
-    return db + REALCE * np.log2(f_sal / 1000)[:, None]
-
-
 def a_grises(db: np.ndarray) -> np.ndarray:
-    techo = np.percentile(db, 99.8)
-    return (np.clip((db - techo) / RANGO_DB + 1, 0, 1) * 255).astype(np.uint8)
+    return (np.clip((db - techo(db)) / RANGO_DB + 1, 0, 1) * 255).astype(np.uint8)
 
 
 def colores() -> np.ndarray:

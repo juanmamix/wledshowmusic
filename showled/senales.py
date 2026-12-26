@@ -4,9 +4,13 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.ndimage import maximum_filter1d
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+
+from . import visible
 
 CURVAS = {"volumen": "loud", "graves": "bass", "melodia": "melody", "wub": "wobble", "grunido": "growl", "nota": "pitch"}
+CALMA = (2.0, 3.5)  # qué parte de la imagen (en %) queda a la vista en una zona calma, y desde cuánta ya no lo es
+MIRA, CAMBIA = 4.0, 3.0  # segundos que se promedian para decidirlo, y los que tarda en entrar o salir
 
 
 class Senales:
@@ -17,6 +21,21 @@ class Senales:
         wub = self.curvas["wub"]
         self.curvas["wub"] = np.minimum(1, wub / np.maximum(0.25, maximum_filter1d(wub, size=int(3 * self.fps) | 1)))
         self._hechas: dict[tuple, np.ndarray] = {}
+        self.corte = bool(cancion.get("visible"))  # si se midió qué pasa el corte del espectrograma
+        if self.corte:
+            self._lo_visible(cancion["visible"])
+
+    def _lo_visible(self, v: dict) -> None:
+        """Suma a las curvas cuánto se ve de cada banda (ve_sub, ve_medios...) y calma: 1 donde casi no se ve nada."""
+        cuadro = (np.arange(len(self.curvas["volumen"])) / self.fps * v["fps"]).astype(int)
+
+        def curva(nombre: str) -> np.ndarray:
+            x = np.append(np.asarray(v[nombre], dtype=float), 0.0)  # después del final no se ve nada
+            return x[np.minimum(cuadro, len(x) - 1)]
+
+        self.curvas.update({f"ve_{b}": curva(b) / 100 for b in visible.BANDAS})
+        cubre = uniform_filter1d(curva("cubre"), int(MIRA * self.fps) | 1)
+        self.curvas["calma"] = uniform_filter1d(np.clip((CALMA[1] - cubre) / (CALMA[1] - CALMA[0]), 0, 1), int(CAMBIA * self.fps) | 1)
 
     def _suavizada(self, nombre: str, sube: float, baja: float) -> np.ndarray:
         clave = (nombre, sube, baja)

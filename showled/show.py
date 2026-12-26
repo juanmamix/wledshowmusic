@@ -12,7 +12,7 @@ PAPELES = ("fondo", "base", "protagonista", "acento", "transicion")  # de atrás
 GOLPES = {"bombo": 0, "redoble": 1, "platillos": 2, "agudo": 7, "snare2": 9}
 CADA = (0.25, 0.5, 1, 2, 4, 8, 16)  # pulsos
 MIAS = {"mios_a": "Míos 1", "mios_b": "Míos 2"}  # las pistas que el director deja vacías, para lo que se agrega a mano
-PISTAS = ("fondo", "hueco", "remate", "transicion", "apagon", *(str(i) for i in range(len(PARTS))), *MIAS)
+PISTAS = ("fondo", "velas", "sub", "hueco", "remate", "transicion", "apagon", *(str(i) for i in range(len(PARTS))), *MIAS)
 MINIMO = 0.05  # segundos: un pedazo más corto no se llega a ver
 COLORES = ("principal", "segundo", "blanco", *(f"parte:{i}" for i in range(len(PARTS))))
 

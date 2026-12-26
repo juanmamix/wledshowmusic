@@ -16,8 +16,8 @@ const SUAVE = [[0, 'Pegado al sonido'], [0.25, 'Apenas suave'], [0.5, 'Suave'], 
 const EXPLICA = { llega: 'Viaja antes y termina justo en el golpe', alterna: 'Una vez para cada lado', apaga: 'Se va apagando al final', apura: 'Va cada vez más rápido hacia el final' };
 /** Qué controles hacen algo con esa forma y ese movimiento. Los demás no se muestran. */
 const sirve = (c, golpe) => {
-  const suelta = c.forma === 'chispas' || c.forma === 'bruma', onda = c.forma === 'onda', viaja = !suelta && !onda && ['avanza', 'vaiven', 'crece'].includes(c.mov);
-  return { forma: true, mov: !suelta && !onda, desde: !suelta, lados: c.forma !== 'bruma', curva: viaja, viaje: viaja || c.apaga, borde: !suelta && !onda, estela: viaja, ancho: c.forma !== 'bruma',
+  const suelta = c.forma === 'chispas' || c.forma === 'bruma' || c.forma === 'velas', onda = c.forma === 'onda', viaja = !suelta && !onda && ['avanza', 'vaiven', 'crece'].includes(c.mov);
+  return { forma: true, mov: !suelta && !onda, desde: !suelta, lados: !['bruma', 'velas'].includes(c.forma), curva: viaja, viaje: viaja || c.apaga, borde: !suelta && !onda, estela: viaja, ancho: !['bruma', 'velas'].includes(c.forma),
     retraso: !suelta, pulsos: true, fuerza: true, color: true, alterna: !suelta, apaga: true, llega: (golpe && c.pulsos > 0) || c.llega, apura: (!golpe && c.pulsos > 0 && !suelta) || c.apura };
 };
 const memoria = { leer() { try { return JSON.parse(localStorage.getItem('taller')) || {}; } catch { return {}; } }, poner(x) { localStorage.setItem('taller', JSON.stringify({ ...this.leer(), ...x })); } };

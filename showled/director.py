@@ -103,6 +103,10 @@ def armar(musica: Musica, estilo: str = "concierto", semilla: int = 1, energia: 
     pista("fondo", "Fondo", "fondo", [
         {"desde": f["desde"], "hasta": f["hasta"], "efecto": de_fondo, "cuando": {"una": True}, "color": "segundo", "fuerza": x["fondo"]["fuerza"][f["energia"]]}
         for f in frases])
+    if musica.senales.corte:  # cuánto prenden lo decide lo que se ve en el espectrograma: compositor._a_la_vista
+        todo = {"desde": 0, "hasta": musica.song["duration"], "cuando": {"una": True}}
+        pista("velas", "Velas de la calma", "fondo", [{**todo, "efecto": "velas", "color": "principal", "fuerza": 0.7}])
+        pista("sub", "Subgrave", "base", [{**todo, "efecto": "latido", "color": "segundo", "fuerza": 0.65, "donde": "tv" if len(musica.L.counts) > 1 else "las dos"}])
 
     sentido = lambda k: 1 if (k + semilla) % 2 else -1  # en frases repetidas cambia la dirección, no la figura
     casa = lambda i: "tv" if musica.rasgos.get(i, {}).get("grave", 1) >= 0.5 else "monitor"  # lo grave, en la grande

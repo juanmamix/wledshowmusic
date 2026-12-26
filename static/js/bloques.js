@@ -2,8 +2,8 @@
 import { nombreParte } from './linea.js';
 
 export const MIAS = { mios_a: 'Míos 1', mios_b: 'Míos 2' };
-const NOMBRES = { ...MIAS, transicion: 'Transiciones', apagon: 'Apagones', remate: 'Remates', hueco: 'Sin sonido', fondo: 'Fondo' };
-const ORDEN = ['mios_a', 'mios_b', 'transicion', 'apagon', 'remate', '0', '1', '9', '2', '3', '4', '5', '6', '8', '7', 'hueco', 'fondo'];
+const NOMBRES = { ...MIAS, transicion: 'Transiciones', apagon: 'Apagones', remate: 'Remates', hueco: 'Sin sonido', sub: 'Subgrave', velas: 'Velas', fondo: 'Fondo' };
+const ORDEN = ['mios_a', 'mios_b', 'transicion', 'apagon', 'remate', '0', '1', '9', '2', '3', '4', '5', '6', '8', '7', 'hueco', 'sub', 'velas', 'fondo'];
 export const DE_GOLPE = { 0: 'bombo', 1: 'redoble', 2: 'platillos', 7: 'agudo', 9: 'snare2' };
 export const PARTE_DE = Object.fromEntries(Object.entries(DE_GOLPE).map(([i, g]) => [g, Number(i)]));
 const MINIMO = 0.05;

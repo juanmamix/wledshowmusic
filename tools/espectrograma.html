@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>Espectrograma</title>
@@ -30,6 +31,8 @@
   li span { flex: 1; font-variant-numeric: tabular-nums; }
   .ayuda { color: var(--suave); max-width: 80ch; }
 </style>
+</head>
+<body>
 <h1 id="titulo"></h1>
 <div class="fila">
   <button id="tocar" disabled>Cargando…</button>
@@ -42,6 +45,7 @@
   <label for="minimo">Mostrar solo lo que supere</label>
   <input id="minimo" type="range" min="-60" max="-1" value="-60" step="1">
   <output id="minimo-texto" for="minimo"></output>
+  <button id="limpio" aria-pressed="false">Oír solo lo que se ve</button>
 </div>
 <canvas id="lienzo"></canvas>
 <canvas id="mapa"></canvas>
@@ -57,7 +61,7 @@
   <button id="copiar" disabled>Copiar todas las marcas</button>
 </div>
 <ol id="marcas"></ol>
-<p class="ayuda">Izquierda a derecha es el tiempo; abajo está lo grave y arriba lo agudo; más claro es más fuerte. El control de arriba esconde lo más bajo. Las rayitas de arriba son los pulsos,
+<p class="ayuda">Izquierda a derecha es el tiempo; abajo está lo grave y arriba lo agudo; más claro es más fuerte. El control de arriba esconde lo más bajo, y "Oír solo lo que se ve" también lo calla. Las rayitas de arriba son los pulsos,
   y la larga es el primero de cada compás. Un clic salta a ese punto. La rueda acerca, y con Shift corre hacia los costados. Espacio reproduce o pausa.</p>
 <script>
 const D = /*DATOS*/null;
@@ -157,26 +161,107 @@ function dibujar() {
 }
 
 // ---------- sonido ----------
-let ac, buffer, fuente = null, t0ctx = 0, filtros = false, repetir = false;
+let ac, buffer, fuente = null, t0ctx = 0, filtros = false, repetir = false, limpio = false;
 const crudo = Uint8Array.from(atob(D.audio.split(',')[1]), c => c.charCodeAt(0)).buffer;
 new OfflineAudioContext(2, 1, 48000).decodeAudioData(crudo).then(b => { buffer = b; $('tocar').disabled = false; $('tocar').textContent = 'Reproducir'; },
   () => { $('tocar').textContent = 'No se pudo leer el audio'; });
+
+// "Oír solo lo que se ve": la imagen misma es el filtro. El sonido se parte en marcos cortos y superpuestos, y de cada uno
+// quedan las frecuencias que ahí se ven. Se arma de a pedacitos mientras suena, así el control se puede mover en el momento.
+const N = 2048, SALTO = N / 4, PEDAZO = 4096, ADELANTO = .35;
+const curva = Float32Array.from({ length: N }, (_, i) => Math.sin(Math.PI * i / N));
+const giro = Array.from({ length: N / 2 }, (_, i) => [Math.cos(2 * Math.PI * i / N), -Math.sin(2 * Math.PI * i / N)]);
+const giroRe = Float64Array.from(giro, x => x[0]), giroIm = Float64Array.from(giro, x => x[1]);
+const alReves = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 1, q = N >> 1; b < N; b <<= 1, q >>= 1) if (i & b) r |= q; return r; });
+function fourier(re, im) { // con re e im cambiados de lugar, es la inversa (falta dividir por N)
+  for (let i = 0; i < N; i++) { const j = alReves[i]; if (j > i) { let v = re[i]; re[i] = re[j]; re[j] = v; v = im[i]; im[i] = im[j]; im[j] = v; } }
+  for (let m = 1; m < N; m <<= 1) for (let k = 0, paso = N / 2 / m; k < m; k++) {
+    const c = giroRe[k * paso], s = giroIm[k * paso];
+    for (let a = k; a < N; a += 2 * m) {
+      const b = a + m, x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c;
+      re[b] = re[a] - x; im[b] = im[a] - y; re[a] += x; im[a] += y;
+    }
+  }
+}
+let filasDe; // por cada frecuencia del marco, qué filas de la imagen mira
+function marco(i) { // centrado en la muestra i * SALTO; los dos canales van juntos, uno como parte real y otro como imaginaria
+  const sr = buffer.sampleRate, L = buffer.getChannelData(0), R = buffer.getChannelData(Math.min(1, buffer.numberOfChannels - 1));
+  const re = new Float64Array(N), im = new Float64Array(N), a = i * SALTO - N / 2;
+  for (let j = Math.max(0, -a); j < N && a + j < L.length; j++) { re[j] = L[a + j] * curva[j]; im[j] = R[a + j] * curva[j]; }
+  const corte = (1 + $('minimo').value / D.rango) * 255, col = Math.max(0, Math.round(i * SALTO / sr * D.cps)), teja = Math.floor(col / 2000);
+  if (corte > 0 && volumen[teja]) {
+    filasDe ??= Array.from({ length: N / 2 + 1 }, (_, k) => {
+      const fila = f => Math.min(D.filas - 1, Math.max(0, Math.round((D.filas - 1) * Math.log(Math.max(1, f) / D.fmin) / Math.log(D.fmax / D.fmin))));
+      return [D.filas - 1 - fila((k + 2) * sr / N), D.filas - 1 - fila((k - 2) * sr / N)]; // una nota pura ocupa dos lugares a cada lado
+    });
+    const { gris, imagen } = volumen[teja], x = Math.min(col % 2000, imagen.width - 1), borde = Math.min(3 / D.rango, 1 - corte / 255) * 255;
+    fourier(re, im);
+    for (let k = 0; k <= N / 2; k++) {
+      let v = 0;
+      for (let f = filasDe[k][0]; f <= filasDe[k][1]; f++) v = Math.max(v, gris[f * imagen.width + x]);
+      const pasa = Math.min(1, Math.max(0, (v - corte) / borde)); // entra de a poco en 3 dB: con un corte seco, burbujea
+      re[k] *= pasa; im[k] *= pasa;
+      if (k && k < N / 2) { re[N - k] *= pasa; im[N - k] *= pasa; }
+    }
+    fourier(im, re);
+    for (let j = 0; j < N; j++) { re[j] /= N; im[j] /= N; }
+  }
+  for (let j = 0; j < N; j++) { re[j] *= curva[j] / 2; im[j] *= curva[j] / 2; }
+  return [re, im];
+}
+/** Las muestras [a, a + n) ya limpias. marcos guarda los que comparte con el pedazo siguiente: por eso no hay saltos entre uno y otro. */
+function pedazo(a, n, marcos) {
+  const canales = [new Float32Array(n), new Float32Array(n)], primero = Math.floor((a - N / 2) / SALTO) + 1;
+  for (const i of marcos.keys()) if (i < primero) marcos.delete(i);
+  for (let i = primero; i * SALTO - N / 2 < a + n; i++) {
+    if (!marcos.has(i)) marcos.set(i, marco(i));
+    const m = marcos.get(i), corrido = i * SALTO - N / 2 - a;
+    for (let q = 0; q < 2; q++) for (let j = Math.max(0, -corrido); j < N && corrido + j < n; j++) canales[q][corrido + j] += m[q][j];
+  }
+  return canales;
+}
+/** Hace de fuente, como la de siempre, pero manda pedazos limpios uno atrás del otro. */
+function fuenteLimpia(t, vuelta) {
+  const sr = buffer.sampleRate, salida = ac.createGain(), marcos = new Map();
+  const ini = vuelta ? Math.round(sel.t0 * sr) : 0, fin = vuelta ? Math.min(buffer.length, Math.round(sel.t1 * sr)) : buffer.length;
+  let en = Math.round(t * sr), cuando = Math.ceil((ac.currentTime + .08) * sr), fuera;
+  const f = { loop: !!vuelta, onended: null, inicio: cuando / sr, connect: n => salida.connect(n), disconnect: () => salida.disconnect(), stop: () => { clearInterval(tic); clearTimeout(fuera); } };
+  const seguirTocando = () => {
+    while (cuando / sr < ac.currentTime + ADELANTO) {
+      const tarde = Math.ceil((ac.currentTime + .02) * sr) - cuando;
+      if (tarde > 0) { cuando += tarde; en += tarde; marcos.clear(); } // la página se trabó: saltea lo perdido y sigue a tiempo
+      if (en >= fin) {
+        if (!vuelta) { clearInterval(tic); fuera = setTimeout(() => f.onended?.(), Math.max(0, cuando / sr - ac.currentTime) * 1000); return; }
+        en = ini + (en - fin) % (fin - ini); marcos.clear();
+      }
+      const n = Math.min(PEDAZO, fin - en), b = ac.createBuffer(2, n, sr), s = ac.createBufferSource();
+      pedazo(en, n, marcos).forEach((x, q) => b.copyToChannel(x, q));
+      s.buffer = b; s.connect(salida); s.start(cuando / sr); en += n; cuando += n;
+    }
+  };
+  const tic = setInterval(seguirTocando, 40); seguirTocando();
+  return f;
+}
 function parar() { if (fuente) { fuente.onended = null; fuente.stop(); fuente.disconnect(); fuente = null; } $('tocar').textContent = 'Reproducir'; }
 function tocar(t = pos) {
   if (!buffer) return;
-  parar(); ac ??= new AudioContext(); ac.resume();
+  parar(); ac ??= new AudioContext({ sampleRate: buffer.sampleRate }); ac.resume();
   const vuelta = repetir && sel;
   if (vuelta && (t < sel.t0 || t >= sel.t1 - .01)) t = sel.t0;
   if (t >= buffer.duration - .05) t = 0;
-  fuente = ac.createBufferSource(); fuente.buffer = buffer;
-  if (vuelta) { fuente.loop = true; fuente.loopStart = sel.t0; fuente.loopEnd = sel.t1; }
+  if (limpio) fuente = fuenteLimpia(t, vuelta);
+  else {
+    fuente = ac.createBufferSource(); fuente.buffer = buffer;
+    if (vuelta) { fuente.loop = true; fuente.loopStart = sel.t0; fuente.loopEnd = sel.t1; }
+  }
   let nodo = fuente;
   if (filtros && sel) for (const [tipo, f] of [['highpass', sel.f0], ['highpass', sel.f0], ['lowpass', sel.f1], ['lowpass', sel.f1]]) {
     const b = ac.createBiquadFilter(); b.type = tipo; b.frequency.value = f; nodo.connect(b); nodo = b;
   }
   nodo.connect(ac.destination);
   fuente.onended = () => { fuente = null; $('tocar').textContent = 'Reproducir'; };
-  fuente.start(0, t); t0ctx = ac.currentTime - t; pos = t; $('tocar').textContent = 'Pausar'; sucio = true;
+  if (!limpio) fuente.start(0, t);
+  t0ctx = (limpio ? fuente.inicio : ac.currentTime) - t; pos = t; $('tocar').textContent = 'Pausar'; sucio = true;
 }
 const alternar = () => fuente ? parar() : tocar();
 const saltar = t => { pos = t; if (fuente) tocar(t); sucio = true; };
@@ -223,6 +308,7 @@ const llave = (id, f) => $(id).onclick = () => { const v = $(id).getAttribute('a
 llave('seguir', v => seguir = v);
 llave('repetir', v => { repetir = v; if (fuente) tocar(); });
 llave('filtrar', v => { filtros = v; if (fuente) tocar(); });
+llave('limpio', v => { limpio = v; if (fuente) tocar(); });
 $('tocar').onclick = alternar; $('mas').onclick = () => acercar(.6); $('menos').onclick = () => acercar(1.7);
 $('borrar').onclick = () => { elegir(null); if (fuente && (repetir || filtros)) tocar(); };
 
@@ -250,4 +336,5 @@ addEventListener('keydown', e => { if (e.code === 'Space' && e.target !== $('not
 addEventListener('resize', () => sucio = true);
 lista(); cuadro();
 </script>
+</body>
 </html>

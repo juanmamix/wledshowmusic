@@ -180,7 +180,7 @@ export class Editor {
   panelPista(id) {
     const { ed, solo } = this.x, titulo = h('h3', {}, this.nombrePista(id)), bSolo = h('button', { title: 'Tecla S', onclick: () => solo.poner(solo.parte === null ? id : null) }, 'Solo');
     const encendida = h('input', { type: 'checkbox', onchange: () => ed.cambiar(e => { if (encendida.checked) delete e.pistas[id]; else e.pistas[id] = { apagada: true }; }) });
-    const nota = { mios_a: 'Para lo que agregues encima del show. Lo que pongas acá baja un poco lo de atrás para que se vea.', hueco: 'Lo que se ve cuando no suena ningún sonido con letra.', fondo: 'La luz más suave, detrás de todo.', remate: 'Un corte breve cada 8 compases.' };
+    const nota = { mios_a: 'Para lo que agregues encima del show. Lo que pongas acá baja un poco lo de atrás para que se vea.', hueco: 'Lo que se ve cuando no suena ningún sonido con letra.', fondo: 'La luz más suave, detrás de todo.', velas: 'Una luz tenue y lenta para las partes calmas.', sub: 'Lo más grave. Se corre un instante antes de cada bombo.', remate: 'Un corte breve cada 8 compases.' };
     const volver = this.volver(id);
     return { nodos: [h('section', {}, titulo, h('p', { class: 'nota' }, nota[id === 'mios_b' ? 'mios_a' : id] || 'Lo que marca los cambios de sección.'), bSolo, h('label', { class: 'fila' }, encendida, 'Encendida'), volver.nodo)],
       refrescar: () => { encendida.checked = !ed.e.pistas[id]?.apagada; bSolo.setAttribute('aria-pressed', solo.parte === id); volver.refrescar(); } };
