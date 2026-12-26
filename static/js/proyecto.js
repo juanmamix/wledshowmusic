@@ -90,6 +90,21 @@ export async function proyecto(id, estado) {
       'Listo. En este mismo lugar podés volver al análisis anterior.'),
     alternar: () => cambiarAnalisis('Cambiando', () => api(`songs/${id}/alternar`, {}), 'Listo, cambió el análisis.'),
   };
+  // ---------- la base rítmica del show nuevo: se mide una sola vez por canción ----------
+  const ritmo = {
+    estado: '', fallo: false,
+    async pedir() {
+      if (!c.falta_ritmo || this.estado || this.fallo) return;
+      this.estado = 'Midiendo el ritmo'; panel.refrescar();
+      try {
+        await seguir(await api(`songs/${id}/ritmo`, {}), s => { this.estado = s; if (vivo) panel.refrescar(); });
+        while (vivo && ed.sinGuardar) await new Promise(x => setTimeout(x, 100));
+        if (vivo) { c = await api('songs/' + id); linea.poner(c); avisar('Listo, el show ya sigue el ritmo medido.'); }
+      } catch (e) { this.fallo = true; avisar(e.message); }
+      this.estado = '';
+      if (vivo) panel.refrescar();
+    },
+  };
   const linea = new Linea({
     saltar, elegir, secciones, elegido: () => elegido, notas: () => ed.e.notas,
     moverBorde(i, t) {
@@ -119,7 +134,7 @@ export async function proyecto(id, estado) {
       panel.nodo.querySelector('textarea').focus();
     },
   });
-  const panel = new Panel({ ed, solo, analisis, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
+  const panel = new Panel({ ed, solo, analisis, ritmo, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
     corrigiendo: () => corrige !== null,
     corregir(parte) {
       corrige = parte;
@@ -200,7 +215,7 @@ export async function proyecto(id, estado) {
     if (repetir && !repetir.nota) { repetir = tramo(repetir.start); pintar(); }
     linea.dibujar(); panel.refrescar();
   });
-  ed.addEventListener('guardado', e => { c = e.detail; linea.poner(c); panel.refrescar(); });
+  ed.addEventListener('guardado', e => { c = e.detail; linea.poner(c); panel.refrescar(); ritmo.pedir(); });
   ed.addEventListener('estado', pintarGuardado);
 
   canal.addEventListener('cuadro', cuadro); canal.addEventListener('conectado', volver);
@@ -211,6 +226,7 @@ export async function proyecto(id, estado) {
   r.poner({ tiras: true, cuadro: false, solo: null, parte: null, callar: null });
   r.cargar(id); r.audio.playbackRate = 1;
   requestAnimationFrame(latir);
+  ritmo.pedir();
 
   return {
     titulo: c.title,

@@ -137,6 +137,27 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         c = await self.pedir("GET", r)
         self.assertEqual((c["motor"], c["otro"], c["stems"]), (1, True, False))
 
+    async def test_ritmo_del_show_nuevo(self):
+        await self.abrir()
+        r, motor = f"/api/songs/{self.id}", self.app["motor"]
+        carpeta = motor.proyectos.carpeta(self.id)
+        clasico = await self.pedir("GET", r)
+        self.assertFalse(clasico["falta_ritmo"], "el clásico no lo usa")
+        c = await self.pedir("POST", r, json={"edicion": {"show": "nuevo"}})
+        self.assertTrue(c["falta_ritmo"])
+        antes = {f.name: f.read_bytes() for f in carpeta.iterdir()}
+        with mock.patch.object(stems, "available", return_value=False):
+            self.assertEqual((await self.esperar(await self.pedir("POST", r + "/ritmo")))["id"], self.id)
+        self.assertEqual({f.name: f.read_bytes() for f in carpeta.iterdir()}, antes, "medir no toca el proyecto")
+        c = await self.pedir("GET", r)
+        self.assertFalse(c["falta_ritmo"])
+        medido = motor.proyectos.cargar(self.id)["ritmo"]
+        if medido:
+            self.assertEqual((c["tempo"], c["beats"]), (round(medido["tempo"], 1), medido["beats"]))
+        c = await self.pedir("POST", r, json={"edicion": {"show": "clasico"}})
+        self.assertEqual((c["tempo"], c["beats"]), (clasico["tempo"], clasico["beats"]))
+        self.assertEqual(set((await self.pedir("GET", "/api/state"))["estilos"]), {"concierto", "fluido", "minimo", "fiesta"})
+
     async def test_secciones(self):
         await self.abrir()
         r = f"/api/songs/{self.id}"

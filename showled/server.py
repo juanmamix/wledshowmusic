@@ -18,6 +18,7 @@ from . import audio, paleta, sources, stems, wled
 from .config import DEFAULT_CONFIG, clean_config  # noqa: F401  (los usan preview y tools)
 from .efectos import DE_FABRICA, GRUPOS, TAMANOS
 from .layout import default_sides
+from .director import ESTILOS
 from .motor import CALIBRAR, Motor, Sesion
 from .proyectos import Proyectos
 from .render import TYPES
@@ -149,6 +150,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
                 "songs": await asyncio.to_thread(biblioteca.listar),
                 "tipos": TYPES, "figuras": {**FIGURAS, DIBUJO: "Dibujo propio"}, "donde": DONDE,
                 "efectos": {"lista": {k: {"nombre": e["nombre"], "grupo": e["grupo"]} for k, e in DE_FABRICA.items()}, "grupos": GRUPOS, "tamanos": TAMANOS},
+                "estilos": {k: {"nombre": e["nombre"], "descripcion": e["descripcion"]} for k, e in ESTILOS.items()},
                 "demucs": stems.available()}
 
     async def index(_):
@@ -285,7 +287,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "edicion")}
         dibujo = motor.dibujo(id)
         dibujo, muestra = getattr(dibujo, "partitura", dibujo), dibujo
-        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
+        datos.update(tempo=dibujo.song["tempo"], beats=dibujo.song["beats"])  # los del show elegido
+        return {**datos, "falta_ritmo": song.get("show") == "nuevo" and song["falta_ritmo"], "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
                 "slots": [round(float(t), 3) for t in dibujo.slots], "motor": song.get("motor", 1),
                 "otro": song["otro"], "pistas_audio": biblioteca.pistas(id)}
 
@@ -320,8 +323,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         return web.json_response({"ok": True, "id": id})
 
     async def post_trabajo(request):
-        """Tareas largas sobre un proyecto: separar las pistas para escucharlas, o analizarlo de nuevo."""
-        id, hacer = request.match_info["id"], {"separar": biblioteca.separar, "reanalizar": biblioteca.reanalizar}
+        """Tareas largas sobre un proyecto: separar las pistas para escucharlas, analizarlo de nuevo o medir su ritmo."""
+        id, hacer = request.match_info["id"], {"separar": biblioteca.separar, "reanalizar": biblioteca.reanalizar, "ritmo": biblioteca.medir_ritmo}
 
         def work(progreso):
             hacer[request.match_info["trabajo"]](id, progreso)
@@ -382,7 +385,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.post("/api/youtube", post_youtube), web.get("/api/jobs/{job}", get_job),
         web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
         web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta|alternar}", post_accion),
-        web.post("/api/songs/{id}/{trabajo:separar|reanalizar}", post_trabajo),
+        web.post("/api/songs/{id}/{trabajo:separar|reanalizar|ritmo}", post_trabajo),
         web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")

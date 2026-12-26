@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, audio, paleta, stems as separador
+from . import analysis, audio, paleta, ritmo, stems as separador
 from .config import DEFAULT_CONFIG
 from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
 from .layout import Layout
@@ -260,7 +260,8 @@ class Proyectos:
             edicion["secciones"] = [{"start": s["start"], "type": s["type"]} for s in edicion["secciones"]]
         figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
-        return {**analisis, "id": id, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
+        medido = self._ritmo(datos)
+        return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "falta_ritmo": medido is None, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
                 **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado")}}
 
@@ -341,6 +342,36 @@ class Proyectos:
             raise ValueError("La canción dura más de 15 minutos: las pistas ocuparían demasiado lugar.")
         separador.separate(str(d / datos["cancion"]), audio.ffmpeg_path(), progreso, self.cache / datos["huella"])
 
+    # ---------- base rítmica del show nuevo ----------
+    def _ruta_ritmo(self, datos: dict) -> Path:
+        return self.cache / f"{datos['huella']}-ritmo.json"
+
+    def _ritmo(self, datos: dict) -> dict | None:
+        """{"version", "bateria", "ritmo": lo medido o nada si no tiene un pulso parejo}; nada si falta medirlo."""
+        try:
+            x = json.loads(self._ruta_ritmo(datos).read_text(encoding="utf-8"))
+            return x if x["version"] == ritmo.VERSION else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def medir_ritmo(self, id: str, progreso=lambda m: None) -> None:
+        """Tempo exacto y golpes sobre su lugar. Va a la caché: el análisis y lo editado no se tocan."""
+        d, datos = self._uno(id)
+        if self._ritmo(datos):
+            return
+        cancion, bateria, medido = str(d / datos["cancion"]), None, None
+        if datos["duracion"] <= ritmo.LARGA:
+            y = analysis.decode(cancion, audio.ffmpeg_path())
+            guardada = separador.rutas(self.cache / datos["huella"])["bateria"]
+            if guardada.exists():
+                bateria = analysis.decode(str(guardada), audio.ffmpeg_path())
+            elif separador.available():
+                bateria = separador.separate(cancion, audio.ffmpeg_path(), progreso)["drums"]
+            progreso("Midiendo el ritmo")
+            medido = ritmo.analizar(y, bateria)
+        self.cache.mkdir(parents=True, exist_ok=True)
+        _escribir(self._ruta_ritmo(datos), {"version": ritmo.VERSION, "bateria": bateria is not None, "ritmo": medido})
+
     def renombrar(self, id: str, nombre: str) -> None:
         nombre = nombre.strip()[:200]
         if not nombre:
@@ -373,7 +404,7 @@ class Proyectos:
             papelera.mkdir(exist_ok=True)
             _insistir(lambda: d.rename(self._libre(papelera, d.name)))
             if not any(x["huella"] == datos["huella"] for _, x in self._todos()):
-                for copia in (self._ruta_wav(datos), *separador.rutas(self.cache / datos["huella"]).values()):
+                for copia in (self._ruta_wav(datos), self._ruta_ritmo(datos), *separador.rutas(self.cache / datos["huella"]).values()):
                     try:
                         copia.unlink(missing_ok=True)  # se rehacen solas
                     except OSError:

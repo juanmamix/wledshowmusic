@@ -6,6 +6,7 @@ from bisect import bisect_right
 
 import numpy as np
 
+from . import ritmo
 from .score import VOCES, ScoreRenderer
 from .senales import Senales
 
@@ -17,6 +18,7 @@ ENERGIA = {"calma": 0, "intro": 1, "final": 0, "estrofa": 2, "subida": 2, "coro"
 
 class Musica:
     def __init__(self, cancion: dict, layout, strobes: bool = True):
+        cancion = ritmo.aplicar(cancion)
         self.song, self.L = cancion, layout
         self.partitura = ScoreRenderer({**cancion, "partes": {}}, layout, strobes=strobes)  # golpes y sonidos, ya corregidos
         self.periodo, self.senales = self.partitura.period, Senales(cancion)

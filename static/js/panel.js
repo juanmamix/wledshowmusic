@@ -82,6 +82,15 @@ export class Panel {
     const sinColores = e => { for (const p of [...Object.values(e.partes), ...Object.values(e.partes_nuevo)]) delete p.color; };
     const shows = Object.entries({ clasico: 'Clásico', nuevo: 'Nuevo' }).map(([v, n]) => h('button', { 'data-show': v, onclick: () => ed.cambiar(e => { e.show = v; }) }, n));
     const cShow = h('p', { class: 'nota' });
+    const armar = cambio => ed.cambiar(e => { Object.assign(e.armado, cambio); });
+    const estilos = Object.entries(this.x.estado.estilos).map(([v, x]) => h('button', { class: 'opcion', 'data-estilo': v, onclick: () => armar({ estilo: v, semilla: 1 }) },
+      h('span', { class: 'crece' }, h('b', {}, x.nombre), h('br'), h('span', { class: 'suave' }, x.descripcion))));
+    const energias = Object.entries({ suave: 'Suave', normal: 'Normal', fuerte: 'Fuerte' }).map(([v, n]) => h('button', { 'data-energia': v, onclick: () => armar({ energia: v }) }, n));
+    const version = h('span', { class: 'suave' });
+    const midiendo = h('div', { class: 'fila suave', role: 'status' }, h('span', { class: 'girando' }), h('span'));
+    const cEstilo = h('section', {}, h('h3', {}, 'Estilo'), h('div', { class: 'opciones' }, estilos),
+      h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Cuánta energía' }, energias),
+      h('div', { class: 'fila' }, h('button', { title: 'Reparte otros efectos con el mismo estilo. Lo que elegiste a mano se queda. Ctrl+Z vuelve a la de antes.', onclick: () => armar({ semilla: ed.e.armado.semilla % 999 + 1 }) }, 'Otra versión'), version));
     const pintar = (color, tipo) => ed.cambiar(e => { e.paleta = { principal: color, tipo: tipo || e.paleta?.tipo || 'acento' }; sinColores(e); }, tipo ? null : 'principal');
     let pedido = '';
     const sugerir = async () => {
@@ -100,8 +109,14 @@ export class Panel {
       if (ed.e.paleta && document.activeElement !== principal) principal.value = ed.e.paleta.principal;
       sugerir();
       for (const b of shows) b.setAttribute('aria-pressed', b.dataset.show === ed.e.show);
-      cShow.textContent = ed.e.show === 'nuevo' ? 'Efectos por capas: los golpes se abren lugar y lo más fuerte se guarda para el drop. Lo que editaste en el clásico queda guardado.'
+      cShow.textContent = ed.e.show === 'nuevo' ? 'Manda la batería y la melodía acompaña; lo más fuerte se guarda para el drop. Lo que editaste en el clásico queda guardado.'
         : 'Las figuras de siempre. El nuevo trae 24 efectos y guarda lo suyo aparte: podés ir y volver.';
+      cEstilo.hidden = ed.e.show !== 'nuevo';
+      for (const b of estilos) b.setAttribute('aria-pressed', b.dataset.estilo === ed.e.armado.estilo);
+      for (const b of energias) b.setAttribute('aria-pressed', b.dataset.energia === ed.e.armado.energia);
+      version.textContent = `Versión ${ed.e.armado.semilla}`;
+      const { ritmo } = this.x;
+      midiendo.hidden = !ritmo.estado; midiendo.lastChild.textContent = ritmo.estado;
       originales.hidden = !ed.e.paleta && !Object.values(this.partes()).some(p => p.color);
       if (!sonidos.contains(document.activeElement) || sonidos.childElementCount === 0) sonidos.replaceChildren(...orden(d.pistas).map(i => [i, d.pistas[i]]).map(([i, p]) => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'parte', parte: i }) },
         muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${p.efecto ? estado.efectos.lista[p.efecto].nombre : estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
@@ -117,7 +132,8 @@ export class Panel {
         h('span', { class: 'suave' }, hora(n.desde)), h('span', { class: 'crece corta' }, n.texto || 'Sin texto'), n.dibujo && h('span', { class: 'suave' }, 'con dibujo'))));
     };
     return [
-      h('section', {}, h('h3', {}, 'Show'), h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Qué show se usa' }, shows), cShow),
+      h('section', {}, h('h3', {}, 'Show'), h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Qué show se usa' }, shows), cShow, midiendo),
+      cEstilo,
       h('section', {}, h('h3', {}, 'Color principal'), h('div', { class: 'fila' }, principal, rapidos), sugeridas, originales),
       h('section', {}, h('h3', {}, 'Sonidos'), sonidos, repartir),
       h('section', {}, h('h3', {}, 'Notas'), h('p', { class: 'nota' }, 'Arrastrá en la fila Notas, abajo de todo, para marcar un pedazo y contar o dibujar cómo lo animarías.'), notas),

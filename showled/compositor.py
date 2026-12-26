@@ -33,6 +33,7 @@ class Compositor:
         """limites: por tira, {"ma": corriente que queda para los LEDs, "factor": brillo total aplicado} o None."""
         self.song, self.L, self.strobes, self.limites, self.gamma = cancion, layout, strobes, limites, gamma
         self.musica = m = musica or Musica(cancion, layout, strobes)
+        self.song = m.song  # con la base rítmica ya puesta
         self.partitura, self.periodo, self.zonas, self.senales = m.partitura, m.periodo, m.partitura.zonas, m.senales
         self.golpes, self.tramos, self.suena_en = m.golpes, m.tramos, m.suena_en
         self._colores()
