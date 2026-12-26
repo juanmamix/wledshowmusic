@@ -152,6 +152,7 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         c = await self.pedir("GET", r)
         self.assertFalse(c["falta_ritmo"])
         medido = motor.proyectos.cargar(self.id)["ritmo"]
+        self.assertEqual(c["ritmo_medido"], bool(medido))
         if medido:
             self.assertEqual((c["tempo"], c["beats"]), (round(medido["tempo"], 1), medido["beats"]))
         c = await self.pedir("POST", r, json={"edicion": {"show": "clasico"}})

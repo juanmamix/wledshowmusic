@@ -288,7 +288,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         dibujo = motor.dibujo(id)
         dibujo, muestra = getattr(dibujo, "partitura", dibujo), dibujo
         datos.update(tempo=dibujo.song["tempo"], beats=dibujo.song["beats"])  # los del show elegido
-        return {**datos, "falta_ritmo": song.get("show") == "nuevo" and song["falta_ritmo"], "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
+        return {**datos, "falta_ritmo": song.get("show") == "nuevo" and song["falta_ritmo"], "ritmo_medido": bool(song["ritmo"]), "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
                 "slots": [round(float(t), 3) for t in dibujo.slots], "motor": song.get("motor", 1),
                 "otro": song["otro"], "pistas_audio": biblioteca.pistas(id)}
 

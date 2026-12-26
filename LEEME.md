@@ -9,6 +9,9 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Cada sonido:** tocá su nombre (Bombo, Sonido A) para cambiarle color, figura, lugar e intensidad, o apagarlo.
 - **Show clásico o nuevo:** arriba de todo en el panel de la canción. El nuevo trae 26 efectos por capas: en el panel de cada
   sonido se elige Efecto, Tamaño y Dónde. Cada show guarda lo suyo, así que podés ir y volver.
+- **Estilo (show nuevo):** Concierto, Fluido, Mínimo o Fiesta, con energía suave, normal o fuerte. "Otra versión" reparte otros efectos;
+  Ctrl+Z vuelve a la de antes, y lo que elegiste a mano se queda. Manda la batería: las melodías acompañan.
+  La primera vez que abrís una canción con el show nuevo, mide el ritmo: separa la batería y tarda unos 10 segundos.
 - **Como en la pared:** debajo de las pantallas. Muestra la luz ya mezclada en vez de cada LED. La distancia de las tiras a la
   pared se ajusta en "Tiras y retardo".
 - **Solo:** en el panel de un sonido, "Solo" muestra únicamente sus luces y te deja oír solo ese sonido. En "Se oye" podés

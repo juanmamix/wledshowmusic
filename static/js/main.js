@@ -8,9 +8,9 @@ import { $, avisar, h } from './util.js';
 /** Lo que comparten las vistas: configuración, forma y conexión de las tiras. */
 class Estado extends EventTarget {
   config = null; layout = null; tiras = []; demucs = false;
-  poner({ config, layout, tiras, demucs, figuras, donde, efectos }) {
+  poner({ config, layout, tiras, demucs, figuras, donde, efectos, estilos }) {
     const otraForma = JSON.stringify(layout) !== JSON.stringify(this.layout);
-    Object.assign(this, { config, layout, demucs, figuras, donde, efectos });
+    Object.assign(this, { config, layout, demucs, figuras, donde, efectos, estilos });
     if (tiras.length) this.tiras = tiras;
     if (otraForma) this.dispatchEvent(new Event('cambio')); // el retardo y el brillo no cambian lo que se ve
     this.dispatchEvent(new Event('tiras')); this.dispatchEvent(new Event('ajustes'));

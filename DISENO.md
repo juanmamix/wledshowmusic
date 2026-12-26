@@ -28,7 +28,8 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
    y apertura del filtro. Demucs opcional (RTX 3070 Ti) para separar instrumentos de verdad.
 3. **Show:** `render(t)` sin estado, así pausar y saltar funciona siempre. Hay dos, y cada proyecto elige (`show` en `proyecto.json`):
    - **Clásico** (`score.py`, `render.py`): una figura por sonido.
-   - **Nuevo:** `show.py` arma pistas con bloques, `efectos.py` dibuja cada receta, `compositor.py` las mezcla por capas,
+   - **Nuevo:** `ritmo.py` mide la grilla exacta y los golpes (una vez, a la caché), `musica.py` junta lo que se sabe del tema, `director.py`
+     arma el show según un estilo (`showled/estilos/*.json`) y una semilla, `show.py` valida pistas y bloques, `efectos.py` dibuja cada receta, `compositor.py` las mezcla por capas,
      `senales.py` da las curvas que las mueven y `salida.py` calcula corriente y luz en la pared. Usa `ScoreRenderer` solo para saber qué suena.
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
@@ -37,6 +38,7 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 8. **Proyectos** (`proyectos.py`): una carpeta por canción. Diseño completo en `docs/superpowers/specs/`.
 
 ## Puntos de diseño a respetar
+- **Primero la base rítmica**, en todas las canciones: la luz tiene que subir en cada golpe y las melodías acompañan.
 - Cada tira es un rectángulo, no una línea: efectos desde abajo al centro, costados, vueltas.
   Configurable por tira: LED inicial, sentido y LEDs por lado. Patrón de prueba con un color por lado.
 - Capas separadas: batería (onda del bombo, redoblante a los costados, chispas) y melodía

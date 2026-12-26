@@ -21,9 +21,12 @@ Leer primero este archivo, después `docs/superpowers/specs/2026-12-26-show-prof
   pared y tope de corriente leído del WLED. Los proyectos siguen en clásico hasta que Juan elija "Nuevo". Medido en seis canciones: el drop es
   lo más luminoso y hay hasta 3 destellos grandes por segundo. Probado en Chrome con tiras simuladas, **no en las tiras reales**.
 
+- **Show 3, etapa 2: hecha** (plan `docs/superpowers/plans/2026-12-26-etapa-2-director.md`). Cuatro estilos, energía y "Otra versión"; ritmo exacto
+  (OVER YOU va a 150, no a 100) y la batería primero. Probado en Chrome con tiras simuladas, **no en las tiras reales**.
+
 ## Próximo paso
-Show 3, **etapa 2: el director** (arma el show entero con estilos; reemplaza a `show.basico`). Antes, que Juan vea la etapa 1 en las tiras:
-si la vista de la pared coincide, y qué efectos se notan y cuáles no. El análisis de canciones quedó para el 27 de diciembre o después.
+Show 3, **etapa 3: el taller** (crear y editar efectos propios). Antes, que Juan vea las etapas 1 y 2 en las tiras: si los golpes caen a tiempo, si la
+vista de la pared coincide y qué efectos se notan. El análisis de canciones quedó para el 27 de diciembre o después.
 
 1. **Recordarle a Juan** que señale en qué parte de Gunslinger pasa esto, y no corregirlo antes de hablarlo:
    - se superponen efectos y, con el rebote en la pared, casi no se notan;

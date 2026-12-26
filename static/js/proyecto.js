@@ -99,7 +99,7 @@ export async function proyecto(id, estado) {
       try {
         await seguir(await api(`songs/${id}/ritmo`, {}), s => { this.estado = s; if (vivo) panel.refrescar(); });
         while (vivo && ed.sinGuardar) await new Promise(x => setTimeout(x, 100));
-        if (vivo) { c = await api('songs/' + id); linea.poner(c); avisar('Listo, el show ya sigue el ritmo medido.'); }
+        if (vivo) { c = await api('songs/' + id); linea.poner(c); avisar(c.ritmo_medido ? 'Listo, el show ya sigue el ritmo medido.' : 'Esta canción no tiene un solo tempo parejo: el show sigue el pulso del análisis.'); }
       } catch (e) { this.fallo = true; avisar(e.message); }
       this.estado = '';
       if (vivo) panel.refrescar();

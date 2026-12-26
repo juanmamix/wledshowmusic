@@ -23,9 +23,21 @@ un show de pistas y bloques según un estilo (`showled/estilos/*.json`) y una se
 5. Estilo desconocido (archivo borrado): se usa Concierto.
 
 ## Tareas
-- [ ] **1. `musica.py`.** `Musica(cancion, layout, strobes)`: `partitura, periodo, golpes, tramos, senales, frases, rasgos`; `golpe(nombre, t, separa)`, `suena_en(t)`.
+- [x] **1. `musica.py`.** `Musica(cancion, layout, strobes)`: `partitura, periodo, golpes, tramos, senales, frases, rasgos`; `golpe(nombre, t, separa)`, `suena_en(t)`.
   Frase: `{desde, hasta, tipo, energia 0-4, n, de}`; 8 compases pegados al pulso; el resto de menos de 4 compases se une a la anterior.
-- [ ] **2. `director.py` y estilos.** `identidades(musica, estilo, semilla, editadas)`, `armar(musica, estilo, semilla, energia, editadas) -> show`.
-- [ ] **3. Compositor.** Nivela por frase con la luz que pide el show; el remate también hace lugar.
-- [ ] **4. Proyecto y página.** `armado: {estilo, semilla, energia}` en la edición. En el panel: estilos, energía y "Otra versión".
-- [ ] **5. Cierre.** Medir: drop más luminoso, hasta 3 destellos grandes por segundo, más del 50 % de la luz en figuras que se desplazan. Chrome, documentos, revisión.
+- [x] **2. `director.py` y estilos.** `identidades(musica, estilo, semilla, editadas)`, `armar(musica, estilo, semilla, energia, editadas) -> show`.
+- [x] **3. Compositor.** Nivela por frase con la luz que pide el show; el remate también hace lugar.
+- [x] **4. Proyecto y página.** `armado: {estilo, semilla, energia}` en la edición. En el panel: estilos, energía y "Otra versión".
+- [x] **5. Cierre.** Medir: drop más luminoso, hasta 3 destellos grandes por segundo, más del 50 % de la luz en figuras que se desplazan. Chrome, documentos, revisión.
+
+## Agregado en el camino: primero la base rítmica
+Nota de Juan en OVER YOU: "los platillos de esta zona no están a ritmo [...] enfocarnos principalmente en la base rítmica por sobre el resto de
+melodías como objetivo principal de todas las canciones".
+- [x] **6. `ritmo.py`.** El tema va a 150 y el análisis lo leía a 99,9 (3 a 2), con los pulsos de todas las canciones unos 35 ms tarde. Busca una sola
+  grilla para todo el tema, el 1 del compás y cada golpe en su semicorchea, con la batería separada si se puede. Va a `datos/cache/<huella>-ritmo.json`
+  y lo usa solo el show nuevo (`ritmo.aplicar`): ni el análisis ni el clásico cambian.
+- [x] **7. La batería manda.** Las melodías bajan según cuánta batería hay en cada frase, y se abren en cada golpe. Platillos por pasos. Sin capa de apoyo.
+- Medido en OVER YOU, estilo Concierto: la luz sube en el 79 % de los bombos y el 99 % de los redobles (antes 36 % y 38 %).
+
+**Queda afuera:** en una mezcla de más de 15 minutos no hay una sola grilla: sigue con el pulso del análisis. Los golpes corregidos a mano se
+comparten entre el clásico y el nuevo; uno borrado en el nuevo puede no encontrar a su par en el clásico.
