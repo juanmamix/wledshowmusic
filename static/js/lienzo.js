@@ -1,9 +1,12 @@
 // El escenario: cada pantalla ilumina la pared con los colores que manda el servidor.
+import { ALTO_CM, nucleo, revelar } from './pared.js';
+
+const CELDA = 7; // píxeles de cada punto de la pared calculada
 export class Escenario {
   constructor(canvas) {
     this.canvas = canvas; this.x = canvas.getContext('2d');
     this.halo = document.createElement('canvas'); this.hx = this.halo.getContext('2d');
-    this.colores = null; this.tiras = [];
+    this.colores = null; this.tiras = []; this.cm = null;
     canvas.onpointerdown = e => { if (this.pintura && !e.button) { canvas.setPointerCapture(e.pointerId); this.previo = null; this.pincel(e); } };
     canvas.onpointermove = e => { if (this.pintura && canvas.hasPointerCapture(e.pointerId)) this.pincel(e); };
     canvas.onpointerup = () => { if (this.pintura) this.alPintar?.(); };
@@ -11,6 +14,8 @@ export class Escenario {
     this.vigia.observe(canvas);
   }
   cerrar() { this.vigia.disconnect(); }
+  /** Como en la pared: la luz ya mezclada, a esos centímetros. null: los LEDs de cerca. */
+  pared(cm) { if (cm === this.cm) return; this.cm = cm; this.medir(); }
   poner(tiras) { this.tiras = tiras; this.colores = null; this.medir(); }
   cuadro(bytes) {
     if (bytes.length !== 3 * this.tiras.reduce((n, t) => n + t.uv.length, 0)) return;
@@ -53,10 +58,36 @@ export class Escenario {
       const [w, h] = caja(t).map(v => v * k);
       this.cajas.set(t, { x, y: piso - h, w, h }); x += w + hueco;
     }
+    this.nucleo = null;
+    if (this.cm) {
+      this.halo.width = Math.ceil(W / CELDA); this.halo.height = Math.ceil(H / CELDA);
+      this.nucleo = nucleo(this.tiras.map(t => { const b = this.cajas.get(t); return { ...b, uv: t.uv, cm: ALTO_CM(t) / b.h }; }), this.halo.width, this.halo.height, CELDA, this.cm);
+      this.foto = this.hx.createImageData(this.halo.width, this.halo.height);
+    }
     this.dibujar();
+  }
+  dibujarPared() {
+    const { x, hx, canvas: c } = this, W = c.clientWidth, H = c.clientHeight;
+    revelar(this.nucleo, this.colores, this.foto.data);
+    hx.putImageData(this.foto, 0, 0);
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.filter = 'none';
+    x.clearRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
+    x.drawImage(this.halo, 0, 0, this.halo.width * CELDA, this.halo.height * CELDA);
+    this.pantallas(0);
+  }
+  pantallas(margen) {
+    const { x } = this;
+    for (const [t, b] of this.cajas) {
+      x.fillStyle = '#0b0c0e'; x.fillRect(b.x + margen, b.y + margen, b.w - 2 * margen, b.h - 2 * margen);
+      x.strokeStyle = '#2c2f35'; x.lineWidth = 1; x.strokeRect(b.x + margen + 0.5, b.y + margen + 0.5, b.w - 2 * margen - 1, b.h - 2 * margen - 1);
+      x.fillStyle = '#8b909b'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = '17px Bahnschrift, "Segoe UI", sans-serif';
+      x.fillText(t.nombre, b.x + b.w / 2, b.y + b.h / 2);
+    }
   }
   dibujar() {
     if (!this.cajas) return;
+    if (this.nucleo && !this.pintura) return this.dibujarPared();
     const { x, hx, canvas: c } = this, W = c.clientWidth, H = c.clientHeight;
     x.clearRect(0, 0, W, H);
     hx.globalCompositeOperation = 'source-over'; hx.clearRect(0, 0, this.halo.width, this.halo.height);
@@ -83,13 +114,7 @@ export class Escenario {
       x.drawImage(this.halo, 0, 0, W, H);
     }
     x.filter = 'none'; x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
-    for (const [t, b] of this.cajas) {
-      x.fillStyle = '#0b0c0e'; x.fillRect(b.x + 7, b.y + 7, b.w - 14, b.h - 14);
-      x.strokeStyle = '#2c2f35'; x.lineWidth = 1; x.strokeRect(b.x + 7.5, b.y + 7.5, b.w - 15, b.h - 15);
-      x.fillStyle = '#8b909b'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = '17px Bahnschrift, "Segoe UI", sans-serif';
-      x.fillText(t.nombre, b.x + b.w / 2, b.y + b.h / 2);
-    }
+    this.pantallas(7);
     for (const [px, py, rgb, luz] of puntos) {
       const prendido = luz > 3; // se suma a la luz de la pared: un LED tenue nunca se ve más oscuro que su propio brillo
       x.globalCompositeOperation = prendido ? 'lighter' : 'source-over';

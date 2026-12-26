@@ -30,7 +30,7 @@ VERSION = 1
 PAPELERA = ".papelera"
 OTRO = "analisis-otro.json"
 # lo que habla de las letras o del pulso de un análisis: cada análisis tiene lo suyo
-DEL_ANALISIS = ("stems", "reparto", "reparto_de", "reparto_manual", "compas", "partes", "sonidos")
+DEL_ANALISIS = ("stems", "reparto", "reparto_de", "reparto_manual", "compas", "partes", "partes_nuevo", "sonidos")
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
 RESERVADOS = {"con", "prn", "aux", "nul", *(f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10))}
 
@@ -262,7 +262,7 @@ class Proyectos:
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
         return {**analisis, "id": id, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
-                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos")}}
+                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo")}}
 
     def _cambiar(self, id: str, **cambios) -> None:
         with self.candado:
@@ -296,7 +296,7 @@ class Proyectos:
             anterior = {k: datos[k] for k in DEL_ANALISIS if k in datos}
             datos.update(stems=nuevo["stems"], reparto_manual=None, compas=_mismo_uno(antes, nuevo))
             self._repartir(datos, nuevo)
-            tocadas = {int(k) for k in datos.get("partes") or {}} & set(VOCES)
+            tocadas = {int(k) for k in {**(datos.get("partes") or {}), **(datos.get("partes_nuevo") or {})}} & set(VOCES)
             if tocadas or datos.get("sonidos"):
                 datos["reparto"] = _mismas_letras(antes, nuevo, datos["reparto"])
             datos["otro"], datos["editado"] = anterior, time.time()

@@ -18,6 +18,7 @@ DEFAULT_CONFIG = {
     "brillo": 0.8,
     "estrobos": True,
     "gamma": 2.0,
+    "pared_cm": 7,  # de las tiras a la pared: solo cambia la vista previa
 }
 
 
@@ -60,4 +61,5 @@ def clean_config(raw: dict) -> dict:
         "brillo": _num(raw.get("brillo"), 0, 1, 0.8),
         "estrobos": bool(raw.get("estrobos", True)),
         "gamma": _num(raw.get("gamma"), 1, 3, 2.0),
+        "pared_cm": _num(raw.get("pared_cm"), 3, 20, 7),
     }

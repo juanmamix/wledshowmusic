@@ -65,9 +65,13 @@ def probe(ip: str, timeout: float = 2.0) -> dict:
             "senal": (info.get("wifi") or {}).get("signal"), "brillo": estado.get("bri")}
 
 
-def ahorro_wifi(ip: str, timeout: float = 3.0) -> bool:
-    """Si tiene activado el ahorro de energía del Wi-Fi. La app lo muestra; nunca lo cambia."""
-    return bool((_json(ip, "/json/cfg", timeout).get("wifi") or {}).get("sleep"))
+def ajustes(ip: str, timeout: float = 3.0) -> dict:
+    """Lo que tiene configurado: ahorro de energía del Wi-Fi y tope de corriente. La app solo lo lee, nunca lo cambia."""
+    cfg = _json(ip, "/json/cfg", timeout)
+    led = (cfg.get("hw") or {}).get("led") or {}
+    salidas = led.get("ins") or [{}]
+    return {"ahorro": bool((cfg.get("wifi") or {}).get("sleep")), "tope_ma": int(led.get("maxpwr") or 0),
+            "ma_led": int(salidas[0].get("ledma") or 55), "brillo_maximo": bool(((cfg.get("if") or {}).get("live") or {}).get("maxbri"))}
 
 
 def discover(seconds: float = 3.0) -> list[dict]:

@@ -24,6 +24,9 @@ export class Panel {
     this.refrescar();
   }
 
+  /** Lo editado de cada sonido en el show que se está usando: cada uno guarda lo suyo. */
+  partes(e = this.x.ed.e) { return e.show === 'nuevo' ? e.partes_nuevo : e.partes; }
+
   /** Herramientas para dibujar sobre los LEDs. leer() da el dibujo guardado o nada; guardar(d) recibe {efecto, tiras}. */
   dibujo({ color, leer, guardar }) {
     const { c, estado, escenario } = this.x;
@@ -76,7 +79,9 @@ export class Panel {
     const corrido = h('span', { class: 'suave' });
     const medio = h('input', { type: 'checkbox', onchange: () => ed.cambiar(e => { e.medio_tiempo = medio.checked; }) });
     // una paleta nueva manda sobre los colores puestos a mano; se puede deshacer
-    const sinColores = e => { for (const p of Object.values(e.partes)) delete p.color; };
+    const sinColores = e => { for (const p of [...Object.values(e.partes), ...Object.values(e.partes_nuevo)]) delete p.color; };
+    const shows = Object.entries({ clasico: 'Clásico', nuevo: 'Nuevo' }).map(([v, n]) => h('button', { 'data-show': v, onclick: () => ed.cambiar(e => { e.show = v; }) }, n));
+    const cShow = h('p', { class: 'nota' });
     const pintar = (color, tipo) => ed.cambiar(e => { e.paleta = { principal: color, tipo: tipo || e.paleta?.tipo || 'acento' }; sinColores(e); }, tipo ? null : 'principal');
     let pedido = '';
     const sugerir = async () => {
@@ -94,9 +99,12 @@ export class Panel {
       const { estado } = this.x, d = c();
       if (ed.e.paleta && document.activeElement !== principal) principal.value = ed.e.paleta.principal;
       sugerir();
-      originales.hidden = !ed.e.paleta && !Object.values(ed.e.partes).some(p => p.color);
+      for (const b of shows) b.setAttribute('aria-pressed', b.dataset.show === ed.e.show);
+      cShow.textContent = ed.e.show === 'nuevo' ? 'Efectos por capas: los golpes se abren lugar y lo más fuerte se guarda para el drop. Lo que editaste en el clásico queda guardado.'
+        : 'Las figuras de siempre. El nuevo trae 24 efectos y guarda lo suyo aparte: podés ir y volver.';
+      originales.hidden = !ed.e.paleta && !Object.values(this.partes()).some(p => p.color);
       if (!sonidos.contains(document.activeElement) || sonidos.childElementCount === 0) sonidos.replaceChildren(...orden(d.pistas).map(i => [i, d.pistas[i]]).map(([i, p]) => h('button', { class: 'opcion', onclick: () => this.x.elegir({ tipo: 'parte', parte: i }) },
-        muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
+        muestra(p.encendida ? p.color : '#4a4e57'), h('span', { class: 'crece' }, nombreParte(p)), h('span', { class: 'suave' }, p.encendida ? `${p.efecto ? estado.efectos.lista[p.efecto].nombre : estado.figuras[p.figura]}, ${estado.donde[p.donde]}` : 'Apagado'))));
       const nuevo = d.motor > 1;
       cAnalisis.hidden = nuevo && !d.otro;
       cual.textContent = d.otro ? (nuevo ? 'Estás usando el análisis nuevo.' : 'Estás usando el análisis anterior.') + ' Cada uno guarda sus letras, sus colores por sonido y su compás.'
@@ -109,6 +117,7 @@ export class Panel {
         h('span', { class: 'suave' }, hora(n.desde)), h('span', { class: 'crece corta' }, n.texto || 'Sin texto'), n.dibujo && h('span', { class: 'suave' }, 'con dibujo'))));
     };
     return [
+      h('section', {}, h('h3', {}, 'Show'), h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Qué show se usa' }, shows), cShow),
       h('section', {}, h('h3', {}, 'Color principal'), h('div', { class: 'fila' }, principal, rapidos), sugeridas, originales),
       h('section', {}, h('h3', {}, 'Sonidos'), sonidos, repartir),
       h('section', {}, h('h3', {}, 'Notas'), h('p', { class: 'nota' }, 'Arrastrá en la fila Notas, abajo de todo, para marcar un pedazo y contar o dibujar cómo lo animarías.'), notas),
@@ -122,7 +131,8 @@ export class Panel {
   // ---------- un sonido ----------
   parte(i) {
     const { ed, c, estado, escenario, corregir, corrigiendo } = this.x, k = String(i), clase = CLASES[i];
-    const cambiar = (clave, v, junto) => ed.cambiar(e => { (e.partes[k] ||= {})[clave] = v; }, junto && clave + k);
+    const partes = e => this.partes(e), nuevo = ed.e.show === 'nuevo';
+    const cambiar = (clave, v, junto) => ed.cambiar(e => { (partes(e)[k] ||= {})[clave] = v; }, junto && clave + k);
     const { solo } = this.x;
     const bSolo = h('button', { title: 'Tecla S', onclick: () => solo.poner(solo.parte === null ? i : null) }, 'Solo');
     const oye = h('select', { 'aria-label': 'Qué se oye', onchange: () => solo.oir(oye.value) }), cOye = h('label', { class: 'fila', style: 'flex-wrap:nowrap; white-space:nowrap; min-width:0' }, 'Se oye', oye);
@@ -131,8 +141,12 @@ export class Panel {
     const color = h('input', { type: 'color', 'aria-label': 'Color', oninput: () => cambiar('color', color.value, true) });
     const paleta = h('button', { class: 'plano', onclick: () => cambiar('color', null) }, 'Usar el de la paleta');
     const figura = h('select', { onchange: () => cambiar('figura', figura.value) }, opciones(Object.entries(estado.figuras)));
+    const { lista, grupos, tamanos } = estado.efectos;
+    const efecto = h('select', { onchange: () => cambiar('efecto', efecto.value) }, Object.entries(grupos).map(([g, n]) =>
+      h('optgroup', { label: n }, opciones(Object.entries(lista).filter(([, x]) => x.grupo === g).map(([v, x]) => [v, x.nombre])))));
+    const tamano = h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Tamaño' }, Object.entries(tamanos).map(([v, n]) => h('button', { 'data-v': v, onclick: () => cambiar('tamano', v) }, n)));
     const cColor = h('div', { class: 'fila' }, h('label', { class: 'fila' }, 'Color', color), paleta);
-    const dibujo = this.dibujo({ color: c().pistas[i].color, leer: () => ed.e.partes[k]?.dibujo, guardar: d => cambiar('dibujo', d) });
+    const dibujo = this.dibujo({ color: c().pistas[i].color, leer: () => nuevo ? null : ed.e.partes[k]?.dibujo, guardar: d => cambiar('dibujo', d) });
     const cDibujo = h('div', { class: 'herramientas' }, dibujo.nodos);
     const bCorregir = h('button', { onclick: () => corregir(corrigiendo() ? null : i) });
     const ayuda = h('p', { class: 'nota' }, clase ? 'En la fila marcada: un clic agrega un golpe o saca el que ya está; arrastrarlo lo mueve. Se pegan al cuarto de pulso, salvo con Alt.'
@@ -142,16 +156,21 @@ export class Panel {
     const donde = h('select', { onchange: () => cambiar('donde', donde.value) }, opciones(Object.entries(estado.donde)));
     const cDonde = h('label', { class: 'campo' }, 'Dónde', donde);
     const intensidad = h('input', { type: 'range', min: '0', max: '150', step: '5', oninput: () => { cambiar('intensidad', intensidad.value / 100, true); cuanto.textContent = intensidad.value + ' %'; } }), cuanto = h('output');
-    const volver = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { delete e.partes[k]; }) }, 'Volver a lo automático');
+    const volver = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { delete partes(e)[k]; }) }, 'Volver a lo automático');
     this.refrescar = () => {
-      const p = c().pistas[i], e = ed.e.partes[k] || {}, activo = document.activeElement;
+      if ((ed.e.show === 'nuevo') !== nuevo) return this.mostrar(); // se deshizo el cambio de show
+      const p = c().pistas[i], e = partes(ed.e)[k] || {}, activo = document.activeElement;
       bSolo.setAttribute('aria-pressed', solo.parte === i); cOye.hidden = solo.parte !== i;
       if (activo !== oye) oye.replaceChildren(...opciones(solo.opciones(i), solo.oye));
       separando.hidden = !solo.estado || solo.parte !== i; separando.lastChild.textContent = solo.estado;
-      encendida.checked = e.encendida !== false;
+      encendida.checked = e.encendida ?? p.encendida;
       if (activo !== color) color.value = e.color || p.color;
-      figura.value = e.figura || p.figura; donde.value = e.donde || p.donde;
-      const propio = figura.value === 'dibujo';
+      if (nuevo) {
+        efecto.value = e.efecto || p.efecto;
+        for (const b of tamano.children) b.setAttribute('aria-pressed', b.dataset.v === (e.tamano || p.tamano));
+      } else figura.value = e.figura || p.figura;
+      donde.value = e.donde || p.donde;
+      const propio = !nuevo && figura.value === 'dibujo';
       if (!propio && !cDibujo.hidden && escenario.pintura) return this.mostrar(); // cambió la figura mientras dibujaba
       cDibujo.hidden = !propio; cColor.hidden = cDonde.hidden = propio;
       dibujo.refrescar();
@@ -162,13 +181,13 @@ export class Panel {
       if (activo !== intensidad || ed.estado === 'guardado') intensidad.value = Math.round((e.intensidad ?? 1) * 100);
       cuanto.textContent = intensidad.value + ' %';
       paleta.hidden = !e.color; paleta.textContent = ed.e.paleta ? 'Usar el de la paleta' : 'Usar el original';
-      volver.hidden = !ed.e.partes[k] || !Object.keys(ed.e.partes[k]).length;
+      volver.hidden = !Object.keys(e).length;
     };
     return [h('section', {}, h('h3', {}, nombreParte(c().pistas[i])),
       h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, bSolo, cOye), separando,
       h('label', { class: 'fila' }, encendida, 'Encendido'),
       cColor,
-      h('label', { class: 'campo' }, 'Figura', figura), cDibujo, cDonde,
+      nuevo ? h('label', { class: 'campo' }, 'Efecto', efecto) : h('label', { class: 'campo' }, 'Figura', figura), nuevo && h('div', { class: 'campo' }, 'Tamaño', tamano), cDibujo, cDonde,
       h('label', { class: 'campo' }, h('span', { class: 'fila' }, 'Intensidad', cuanto), intensidad), volver),
     h('section', {}, h('h3', {}, clase ? 'Golpes' : 'Dónde suena'), bCorregir, ayuda, perdidas, detectado)];
   }

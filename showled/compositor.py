@@ -4,6 +4,8 @@ render(t) no guarda nada entre cuadros. Los golpes y sonidos, con lo corregido a
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from bisect import bisect_right
 
@@ -25,6 +27,8 @@ MUESTRAS = 14  # cuadros por sección para nivelar
 LLENO, COBERTURA = 0.4, 0.65  # desde cuánta luz cuenta como prendido, y cuánta pantalla puede estarlo
 CORTO = 3      # medios pulsos: menos que esto es un cambio que no se llega a ver
 
+_NIVELES: dict[str, list[float]] = {}  # se arma de nuevo en cada retoque: nivelar es lo que más tarda
+
 
 class Compositor:
     def __init__(self, cancion: dict, layout, *, strobes: bool = True, limites: list[dict | None] | None = None, gamma: float = 2.0):
@@ -42,12 +46,25 @@ class Compositor:
         self.pistas = sorted(self.show["pistas"], key=lambda p: documento.PAPELES.index(p["papel"]))
         self._desde = {p["id"]: [b["desde"] for b in p["bloques"]] for p in self.pistas}
         self.maestro = [1.0] * len(cancion["sections"])
-        if cancion.get("partes_nuevo"):  # se nivela con el show sin editar: si no, desharía lo que se edita
-            self.maestro = Compositor({**cancion, "partes_nuevo": {}}, layout, strobes=strobes).maestro
-        else:
-            self._nivelar()
+        clave = self._clave()
+        if clave not in _NIVELES:
+            if cancion.get("partes_nuevo"):  # se nivela con el show sin editar: si no, desharía lo que se edita
+                Compositor({**cancion, "partes_nuevo": {}}, layout, strobes=strobes, gamma=gamma)
+            else:
+                self._nivelar()
+                while len(_NIVELES) >= 16:
+                    _NIVELES.pop(next(iter(_NIVELES)), None)
+                _NIVELES[clave] = self.maestro
+        self.maestro = _NIVELES[clave]
 
     # ---------- preparación ----------
+    def _clave(self) -> str:
+        """Todo lo que cambia el nivelado: con los mismos golpes, sonidos, secciones, colores y tiras, da lo mismo."""
+        s, r = self.song, self.partitura
+        cosas = [s["duration"], [[x["start"], x["end"], x["type"]] for x in s["sections"]], s.get("paleta"), self.golpes, self.tramos,
+                 r.downbeat, r.period, s.get("figuras"), self.L.devices, self.strobes, self.gamma, float(np.sum(s["loud"])), float(np.sum(s["wobble"]))]
+        return hashlib.sha1(json.dumps(cosas, default=float).encode()).hexdigest()
+
     @staticmethod
     def _ralear(golpes: list) -> list:
         """Dos golpes de la misma clase a menos de 0,16 s se verían como un parpadeo."""

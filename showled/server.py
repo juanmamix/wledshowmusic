@@ -16,6 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import audio, paleta, sources, stems, wled
 from .config import DEFAULT_CONFIG, clean_config  # noqa: F401  (los usan preview y tools)
+from .efectos import DE_FABRICA, GRUPOS, TAMANOS
 from .layout import default_sides
 from .motor import CALIBRAR, Motor, Sesion
 from .proyectos import Proyectos
@@ -29,17 +30,17 @@ CADA_CUANTO_CONSULTAR = 10.0
 def pistas(dibujo) -> list[dict]:
     """Cómo se ve cada parte y qué hace a lo largo del tema, para el panel y la línea de tiempo."""
     zona = lambda p: next(k for k, z in dibujo.zonas.items() if z is p["zona"])
-    out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"], "figura": p["figura"],
-            "donde": zona(p), "intensidad": p["intensidad"], "pista": "bateria" if i < 3 else "musica", "usada": True}
+    r = getattr(dibujo, "partitura", dibujo)  # de dónde salen los golpes y los sonidos
+    out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"],
+            **{k: p[k] for k in ("figura", "efecto", "tamano") if k in p}, "donde": zona(p), "intensidad": p["intensidad"], "pista": "bateria" if i < 3 else "musica", "usada": True}
            for i, p in enumerate(dibujo.partes)]
     for i, clase in GOLPES.items():
-        out[i]["perdidas"] = dibujo.perdidas.get(clase, 0)
-        out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in dibujo.hits[clase]]
-    con_letra = set(dibujo.part_of.values()) | set(dibujo.suena)
+        out[i]["perdidas"] = r.perdidas.get(clase, 0)
+        out[i]["golpes"] = [[round(float(t), 3), round(float(f), 2)] for t, f in r.hits[clase]]
+    con_letra = set(r.part_of.values()) | set(r.suena)
     for i in VOCES:
         out[i].update(tramos=[], usada=i in con_letra)
-    fines = [*dibujo.slots[1:], dibujo.song["duration"]]
-    for inicio, fin, parte in zip(dibujo.slots, fines, dibujo.suena):
+    for inicio, fin, parte in getattr(dibujo, "tramos", None) or zip(r.slots, [*r.slots[1:], r.song["duration"]], r.suena):
         if parte < 0:
             continue
         tramos = out[parte]["tramos"]
@@ -146,7 +147,9 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
     async def state():
         return {"config": motor.config, "layout": layout_info(), "tiras": estado_tiras,
                 "songs": await asyncio.to_thread(biblioteca.listar),
-                "tipos": TYPES, "figuras": {**FIGURAS, DIBUJO: "Dibujo propio"}, "donde": DONDE, "demucs": stems.available()}
+                "tipos": TYPES, "figuras": {**FIGURAS, DIBUJO: "Dibujo propio"}, "donde": DONDE,
+                "efectos": {"lista": {k: {"nombre": e["nombre"], "grupo": e["grupo"]} for k, e in DE_FABRICA.items()}, "grupos": GRUPOS, "tamanos": TAMANOS},
+                "demucs": stems.available()}
 
     async def index(_):
         return web.FileResponse(ROOT / "static" / "index.html")
@@ -182,25 +185,26 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
 
     async def vigilar_tiras():
         """Consulta cada tira cada 10 s mientras haya una página abierta. Solo lee."""
-        ahorro: dict[str, bool] = {}
+        ajustes: dict[str, dict] = {}
 
         def consultar(d):
             try:
                 info = wled.probe(d["ip"])
             except Exception:
                 return {"nombre": d["nombre"], "ip": d["ip"], "ok": False}
-            if d["ip"] not in ahorro:
+            if d["ip"] not in ajustes:
                 try:
-                    ahorro[d["ip"]] = wled.ahorro_wifi(d["ip"])
+                    ajustes[d["ip"]] = wled.ajustes(d["ip"])
                 except Exception:
                     pass
-            return {**info, "nombre": d["nombre"], "ok": True, "ahorro": ahorro.get(d["ip"])}
+            return {**info, "nombre": d["nombre"], "ok": True, **ajustes.get(d["ip"], {})}
 
         while True:
             if paginas:
                 devices = motor.config["devices"]
                 await asyncio.to_thread(motor.sender.resolver, [d["ip"] for d in devices])
                 estado_tiras[:] = await asyncio.gather(*(asyncio.to_thread(consultar, d) for d in devices))
+                motor.poner_topes(estado_tiras)
                 motor.avisar({"tipo": "estado", "tiras": list(estado_tiras)})
             try:
                 await asyncio.wait_for(revisar.wait(), CADA_CUANTO_CONSULTAR)
@@ -280,7 +284,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         song = motor.preparar(id)
         datos = {k: song[k] for k in ("id", "title", "duration", "tempo", "sections", "stems", "beats", "edicion")}
         dibujo = motor.dibujo(id)
-        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(dibujo),
+        dibujo, muestra = getattr(dibujo, "partitura", dibujo), dibujo
+        return {**datos, "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
                 "slots": [round(float(t), 3) for t in dibujo.slots], "motor": song.get("motor", 1),
                 "otro": song["otro"], "pistas_audio": biblioteca.pistas(id)}
 

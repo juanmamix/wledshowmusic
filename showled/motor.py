@@ -15,9 +15,11 @@ import numpy as np
 
 from . import wled
 from .audio import FASE_CLIC
+from .compositor import Compositor
 from .config import clean_config
 from .layout import Layout
 from .render import to_bytes
+from .salida import MA_PLACA, MA_POR_LED
 from .score import ScoreRenderer
 
 FPS = 40  # las tiras de WLED refrescan a 42 como mucho
@@ -78,6 +80,7 @@ class Motor:
         self.sender = wled.DDPSender()
         self.canciones: dict[str, dict] = {}
         self.dibujos: dict[str, object] = {}
+        self.topes: dict[str, dict] = {}  # por dirección
         self.sesiones: list[Sesion] = []
         self.manda: Sesion | None = None
         self.ultima: str | None = None  # para quien manda el reloj sin decir qué canción
@@ -93,18 +96,42 @@ class Motor:
 
     # ---------- configuración y canciones ----------
     def _aplicar(self, config: dict) -> None:
+        layout = Layout(config["devices"])
         with self.candado:
-            self.config = config
-            self.layout = Layout(config["devices"])
-            self.dibujos = {k: self._armar(c) for k, c in self.canciones.items()}
-            self.dibujos[CALIBRAR] = Clics(self.layout, config["estrobos"])
+            canciones = dict(self.canciones)
+        # armar puede tardar: afuera del candado, así las luces siguen
+        dibujos = {k: self._armar(c, config, layout) for k, c in canciones.items()}
+        with self.candado:
+            self.config, self.layout, self.dibujos = config, layout, dibujos
+            self.dibujos[CALIBRAR] = Clics(layout, config["estrobos"])
+            self._repartir_topes()
             for s in self.sesiones:
                 s.redibujar = True
         hosts = [d["ip"] for d in config["devices"]]
         threading.Thread(target=self.sender.resolver, args=(hosts,), daemon=True).start()
 
-    def _armar(self, cancion: dict) -> ScoreRenderer:
-        return ScoreRenderer(cancion, self.layout, strobes=self.config["estrobos"])
+    @staticmethod
+    def _armar(cancion: dict, config: dict, layout: Layout):
+        if cancion.get("show") == "nuevo":
+            return Compositor(cancion, layout, strobes=config["estrobos"], gamma=config["gamma"])
+        return ScoreRenderer(cancion, layout, strobes=config["estrobos"])
+
+    def poner_topes(self, tiras: list[dict]) -> None:
+        """Lo que informó cada WLED (ip, tope_ma, ma_led, brillo). Si una no contestó, sigue valiendo lo último que dijo."""
+        with self.candado:
+            self.topes.update({x["ip"]: x for x in tiras if "tope_ma" in x and x.get("brillo") is not None})
+            self._repartir_topes()
+
+    def _repartir_topes(self) -> None:
+        limites = []
+        for d in self.config["devices"]:
+            x = self.topes.get(d["ip"], {})
+            sirve = x.get("tope_ma", 0) > 2 * MA_PLACA and x["ma_led"] == MA_POR_LED
+            brillo = 1.0 if x.get("brillo_maximo") else x.get("brillo", 0) / 255
+            limites.append({"ma": x["tope_ma"] - MA_PLACA, "factor": self.config["brillo"] * d["brillo"] * brillo} if sirve else None)
+        for dibujo in self.dibujos.values():
+            if isinstance(dibujo, Compositor):
+                dibujo.limites = limites
 
     def poner_config(self, raw: dict) -> None:
         config = clean_config(raw)
@@ -118,15 +145,21 @@ class Motor:
     def preparar(self, id: str) -> dict:
         """Carga (o recarga) una canción. Puede tardar: no llamar desde el bucle de red."""
         cancion = self.proyectos.cargar(id)
+        with self.candado_config:  # que no cambien las tiras mientras se arma
+            dibujo = self._armar(cancion, self.config, self.layout)
+            self._poner(id, cancion, dibujo)
+        return cancion
+
+    def _poner(self, id: str, cancion: dict, dibujo) -> None:
         with self.candado:
             en_uso = {s.song for s in self.sesiones} | {id}
             for viejo in [k for k in self.canciones if k not in en_uso]:
                 del self.canciones[viejo], self.dibujos[viejo]
-            self.canciones[id], self.dibujos[id] = cancion, self._armar(cancion)
+            self.canciones[id], self.dibujos[id] = cancion, dibujo
+            self._repartir_topes()
             self.ultima = id
             for s in self.sesiones:
                 s.redibujar |= s.song == id
-        return cancion
 
     def olvidar(self, id: str) -> None:
         with self.candado:

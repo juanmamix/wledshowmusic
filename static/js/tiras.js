@@ -77,6 +77,7 @@ export function panelTiras(dialogo, estado) {
       const avisos = [];
       if (t?.ok && t.leds !== d.leds) avisos.push(`WLED tiene configurados ${t.leds} LEDs y acá dice ${d.leds}.`);
       if (t?.ok && t.brillo < 255) avisos.push(`WLED la limita al ${Math.round(t.brillo / 2.55)} % de brillo.`);
+      if (t?.ok && t.tope_ma) avisos.push(`WLED le pone un tope de ${t.tope_ma} mA: el show nuevo se acomoda solo para no pasarlo.`);
       if (t?.ahorro) avisos.push('Tiene el ahorro de energía activado: el retardo puede variar un poco.');
       nota.textContent = avisos.join(' '); nota.hidden = !avisos.length;
     };
@@ -109,6 +110,7 @@ export function panelTiras(dialogo, estado) {
       ...config.devices.map(bloque),
       h('section', { class: 'bloque' }, h('h3', {}, 'Las dos tiras'),
         deslizador(config, 'brillo', { nombre: 'Brillo máximo', min: 0, max: 100, paso: 5, factor: 100, texto: v => Math.round(v * 100) + ' %' }),
+        deslizador(config, 'pared_cm', { nombre: 'Distancia a la pared', min: 3, max: 20, paso: 1, texto: v => v + ' cm', puntas: ['Solo cambia la vista «Como en la pared»'] }),
         h('label', { class: 'fila' }, h('input', { type: 'checkbox', checked: config.estrobos, onchange: e => { config.estrobos = e.target.checked; guardar(); } }), 'Destellos fuertes (sacalos si hay alguien fotosensible)'),
         h('div', { class: 'fila' },
           h('button', { onclick: async () => { await api('test', {}); avisar('Patrón por 20 segundos: izquierda amarillo, arriba azul, derecha verde, abajo rojo.', 20); } }, 'Patrón de prueba'),

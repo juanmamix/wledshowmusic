@@ -138,6 +138,8 @@ export async function proyecto(id, estado) {
     oninput: e => { r.audio.volume = e.target.value; localStorage.setItem('volumen', e.target.value); } });
   const bCuadro = h('button', { onclick: () => { r.poner({ cuadro: !r.cuadro }); pintar(); }, title: 'En pausa, dejar encendido en las tiras el momento que estás mirando' }, 'Luz en pausa');
   const bTiras = h('button', { onclick: () => { r.poner({ tiras: !r.tiras }); pintar(); } });
+  let pared = guardado('pared', 0) === 1;
+  const bPared = h('button', { title: 'Ver la luz ya mezclada en la pared, en vez de cada LED', onclick: () => { pared = !pared; localStorage.setItem('pared', Number(pared)); pintar(); } }, 'Como en la pared');
   const zoom = h('div', { class: 'zoom', role: 'group', 'aria-label': 'Acercar la línea de tiempo' },
     h('button', { onclick: () => linea.acercar(1.6), 'aria-label': 'Alejar' }, '−'), h('button', { onclick: () => linea.acercar(1e9) }, 'Todo'), h('button', { onclick: () => linea.acercar(1 / 1.6), 'aria-label': 'Acercar' }, '+'));
   const bSolo = h('button', { 'aria-pressed': 'true', title: 'Volver a ver todos los sonidos (S)', onclick: () => solo.poner(null) });
@@ -153,6 +155,7 @@ export async function proyecto(id, estado) {
     if (solo.parte !== null) bSolo.textContent = `Solo ${nombreParte(c.pistas[solo.parte]).toLowerCase().replace(/ (.)$/, m => m.toUpperCase())}. Salir`;
     bTiras.textContent = r.tiras ? 'Enviando a las tiras' : 'Tiras sin usar';
     bTiras.setAttribute('aria-pressed', r.tiras);
+    bPared.setAttribute('aria-pressed', pared); escenario.pared(pared ? estado.config.pared_cm : null);
     bCuadro.setAttribute('aria-pressed', r.cuadro); bCuadro.disabled = !r.tiras;
   }
   function pintarGuardado() {
@@ -201,7 +204,7 @@ export async function proyecto(id, estado) {
   ed.addEventListener('estado', pintarGuardado);
 
   canal.addEventListener('cuadro', cuadro); canal.addEventListener('conectado', volver);
-  estado.addEventListener('cambio', config); r.addEventListener('cambio', pintar);
+  estado.addEventListener('cambio', config); estado.addEventListener('ajustes', pintar); r.addEventListener('cambio', pintar);
   addEventListener('keydown', tecla); addEventListener('keyup', soltar); addEventListener('beforeunload', antesDeSalir);
   r.audio.volume = guardado('volumen', 1);
   linea.poner(c); config(); pintar(); pintarGuardado();
@@ -215,12 +218,12 @@ export async function proyecto(id, estado) {
     nodo: h('div', { class: 'proyecto' },
       h('div', { class: 'arriba' }, h('div', { class: 'escenario' }, lienzo), panel.nodo),
       h('div', { class: 'transporte' }, play, reloj, bRepetir, bSolo, h('label', {}, 'Velocidad', velocidad), h('label', {}, 'Volumen', volumen),
-        h('span', { class: 'empuja' }), zoom, bCuadro, bTiras),
+        h('span', { class: 'empuja' }), zoom, bPared, bCuadro, bTiras),
       linea.nodo),
     cerrar() {
       vivo = false;
       canal.removeEventListener('cuadro', cuadro); canal.removeEventListener('conectado', volver);
-      estado.removeEventListener('cambio', config); r.removeEventListener('cambio', pintar);
+      estado.removeEventListener('cambio', config); estado.removeEventListener('ajustes', pintar); r.removeEventListener('cambio', pintar);
       removeEventListener('keydown', tecla); removeEventListener('keyup', soltar); removeEventListener('beforeunload', antesDeSalir);
       escenario.cerrar(); linea.cerrar();
       r.parte = r.callar = null; r.silenciar(); r.cargar(null);

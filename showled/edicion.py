@@ -8,12 +8,14 @@ import math
 import re
 
 from . import paleta
+from .efectos import ID, TAMANOS
 from .render import TYPES
 from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
 VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "partes": {}, "notas": [],
-         "golpes": {}, "sonidos": [], "reparto_manual": None}
+         "golpes": {}, "sonidos": [], "reparto_manual": None, "show": "clasico", "partes_nuevo": {}}
 CAMPOS = tuple(VACIA)
+SHOWS = ("clasico", "nuevo")
 EFECTOS = ("fijo", "crece", "gira", "parpadea")
 RANGOS = re.compile(r"^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$")
 
@@ -62,6 +64,28 @@ def _parte(e: dict) -> dict:
             out[clave] = e[clave]
     if dibujo := _dibujo(e.get("dibujo")):
         out["dibujo"] = dibujo
+    return out
+
+
+def _parte_nueva(e: dict) -> dict:
+    """Lo mismo para el show nuevo: un efecto en vez de una figura."""
+    out = {}
+    if e.get("encendida") is not None:
+        if not isinstance(e["encendida"], bool):
+            raise ValueError("Encendida: tiene que ser sí o no")
+        out["encendida"] = e["encendida"]
+    if e.get("color"):
+        paleta.rgb(e["color"])
+        out["color"] = e["color"].lower()
+    if e.get("intensidad") is not None:
+        out["intensidad"] = _numero(e["intensidad"], 0, 1.5)
+    if e.get("efecto"):
+        if not isinstance(e["efecto"], str) or not ID.match(e["efecto"]):
+            raise ValueError("Efecto inválido")
+        out["efecto"] = e["efecto"]
+    for clave, opciones, que in (("donde", DONDE, "Dónde"), ("tamano", TAMANOS, "Tamaño")):
+        if _opcion(e.get(clave), opciones, que):
+            out[clave] = e[clave]
     return out
 
 
@@ -118,7 +142,7 @@ def _reparto(r: dict | None) -> dict | None:
 
 def limpiar(e: dict, duracion: float) -> dict:
     try:
-        secciones, p, partes = e.get("secciones"), e.get("paleta"), e.get("partes") or {}
+        secciones, p, partes, nuevas = e.get("secciones"), e.get("paleta"), e.get("partes") or {}, e.get("partes_nuevo") or {}
         if secciones is not None:
             secciones = [{"start": s["start"], "type": s["type"]} for s in armar_secciones(secciones, duracion)]
         if p:
@@ -127,7 +151,7 @@ def limpiar(e: dict, duracion: float) -> dict:
         compas, medio = e.get("compas") or 0, e.get("medio_tiempo")
         if compas not in (0, 1, 2, 3) or medio not in (None, True, False):
             raise ValueError("Compás inválido")
-        if e.get("partes") == [] or not set(partes) <= {str(i) for i in range(len(PARTS))}:
+        if [] in (e.get("partes"), e.get("partes_nuevo")) or not {*partes, *nuevas} <= {str(i) for i in range(len(PARTS))}:
             raise ValueError("Sonido desconocido")
         golpes = e.get("golpes")
         limpias = {k: x for k, v in partes.items() if (x := _parte(v))}
@@ -135,6 +159,7 @@ def limpiar(e: dict, duracion: float) -> dict:
                 "partes": limpias, "notas": [_nota(n, duracion) for n in (e.get("notas") or [])[:200]],
                 "golpes": _golpes({} if golpes is None else golpes, duracion),
                 "sonidos": [_sonido(s, duracion) for s in (e.get("sonidos") or [])[:5000]],
-                "reparto_manual": _reparto(e.get("reparto_manual"))}
+                "reparto_manual": _reparto(e.get("reparto_manual")), "show": _opcion(e.get("show"), SHOWS, "Show") or "clasico",
+                "partes_nuevo": {k: x for k, v in nuevas.items() if (x := _parte_nueva(v))}}
     except (AttributeError, KeyError, TypeError) as error:
         raise ValueError("La edición tiene un dato que no se entiende") from error
