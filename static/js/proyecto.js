@@ -2,6 +2,7 @@
 import { api, canal, seguir } from './conexion.js';
 import { corregirGolpe, corregirTramo, verGolpe, verTramo } from './correcciones.js';
 import { Edicion } from './edicion.js';
+import { Editor } from './editor.js';
 import { Escenario } from './lienzo.js';
 import { Linea, NOMBRES, nombreParte } from './linea.js';
 import { Panel } from './panel.js';
@@ -27,8 +28,8 @@ export async function proyecto(id, estado) {
   const tramo = t => { const s = secciones(), x = s.findLast(y => y.start <= t) || s[0]; return { start: x.start, end: x.end, nombre: NOMBRES[x.type].toLowerCase() }; };
   const saltar = t => { if (repetir && (t < repetir.start || t >= repetir.end)) { repetir = repetir.nota ? null : tramo(t); pintar(); } r.ir(t); };
   const elegir = que => {
-    elegido = que; corrige = null;
-    if (solo.parte !== null && que.tipo === 'parte') solo.poner(que.parte); // el solo sigue al sonido que estás mirando
+    elegido = que; corrige = null; editor.abierto = false;
+    if (solo.parte !== null && ['parte', 'pista'].includes(que.tipo)) solo.poner(que.parte ?? que.id); // el solo sigue al sonido que estás mirando
     panel.mostrar(); linea.dibujar();
   };
 
@@ -55,7 +56,7 @@ export async function proyecto(id, estado) {
     },
     /** Si hace falta una pista que todavía no está, la separa y sigue. */
     async pedir() {
-      const falta = this.parte !== null && this.oye !== 'todo' && !c.pistas_audio.length;
+      const falta = typeof this.parte === 'number' && this.oye !== 'todo' && !c.pistas_audio.length;
       if (!falta || separando || !estado.demucs || c.duration > LARGA) return;
       separando = true;
       try {
@@ -78,9 +79,9 @@ export async function proyecto(id, estado) {
       if (!vivo) return;
       while (ed.sinGuardar) await new Promise(x => setTimeout(x, 100)); // lo que cambiaste mientras analizaba
       c = await api('songs/' + id);
-      ed.reiniciar(c.edicion); linea.poner(c);
+      ed.reiniciar(c.edicion); linea.poner(c); ponerModo();
       if (elegido.tipo === 'parte' && !c.pistas[elegido.parte].usada) elegido = { tipo: 'cancion' };
-      if (solo.parte !== null && !c.pistas[solo.parte].usada) solo.parte = null;
+      if (c.pistas[solo.parte]?.usada === false) solo.parte = null;
       avisar(listo);
     } catch (e) { avisar(e.message); }
     analisis.estado = '';
@@ -136,9 +137,38 @@ export async function proyecto(id, estado) {
       panel.nodo.querySelector('textarea').focus();
     },
   });
-  const panel = new Panel({ ed, solo, analisis, ritmo, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
+  const editor = new Editor({ c: () => c, ed, estado, linea, r, elegido: () => elegido, elegir, fijar: que => { elegido = que; }, saltar, solo, refrescar: () => panel.refrescar(),
+    repetir: t => { repetir = { ...t, nota: true }; r.ir(t.start); r.tocar(); pintar(); } });
+  // ---------- armar (lo automático) o editar (bloque por bloque) ----------
+  let editando = guardado('editar', 0) === 1;
+  const modos = [[false, 'Armar', 'Estilo, colores y sonidos: el resto lo hace la app'], [true, 'Editar', 'Mover, copiar y cambiar bloque por bloque']].map(([v, n, title]) => h('button', { title, onclick: () => ponerModo(v) }, n));
+  const cModos = h('div', { class: 'zoom', role: 'group', 'aria-label': 'Cómo trabajar' }, modos);
+  function ponerModo(v = editando) {
+    if (v !== editando) { editando = v; localStorage.setItem('editar', Number(v)); }
+    const ya = editando && ed.e.show === 'nuevo' && !!c.auto;
+    cModos.hidden = ed.e.show !== 'nuevo'; modos.forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === editando)));
+    if (ya === !!linea.modo) return;
+    linea.modo = ya ? editor.pistas : null; linea.gesto = null; arriba.classList.toggle('taller', ya); editor.biblioteca.hidden = !ya;
+    if (ya) { corrige = null; editor.pintarBiblioteca(); }
+    if (typeof solo.parte === 'string') solo.poner(null);
+    if (['bloques', 'pista'].includes(elegido.tipo)) elegir({ tipo: 'cancion' }); else { panel.mostrar(); linea.dibujar(); }
+  }
+  // ---------- comparar dos versiones en el mismo punto ----------
+  const DEL_SHOW = ['show', 'armado', 'paleta', 'partes', 'partes_nuevo', 'bloques', 'pistas'];
+  const comparar = {
+    otra: null, letra: 'A',
+    guardar() { this.otra = structuredClone(ed.e); this.letra = 'B'; panel.refrescar(); },
+    cambiar() {
+      const antes = structuredClone(ed.e), va = this.otra;
+      this.otra = antes; this.letra = this.letra === 'A' ? 'B' : 'A';
+      ed.cambiar(e => { for (const k of DEL_SHOW) e[k] = va[k]; }); panel.refrescar();
+    },
+    olvidar() { this.otra = null; panel.refrescar(); },
+  };
+  const panel = new Panel({ ed, editor, comparar, editando: () => !!linea.modo, solo, analisis, ritmo, c: () => c, estado, r, escenario, elegir, elegido: () => elegido, secciones,
     corrigiendo: () => corrige !== null,
     corregir(parte) {
+      if (parte !== null) ponerModo(false); // se corrige sobre lo detectado, no sobre los bloques
       corrige = parte;
       if (parte !== null && linea.visible > 20) linea.acercar(12 / linea.visible, r.t); // de lejos no se le acierta a un golpe
       linea.dibujar(); panel.refrescar();
@@ -169,7 +199,7 @@ export async function proyecto(id, estado) {
     bRepetir.textContent = repetir ? `Repitiendo ${repetir.nombre}` : 'Repetir sección';
     bRepetir.setAttribute('aria-pressed', !!repetir);
     bSolo.hidden = solo.parte === null;
-    if (solo.parte !== null) bSolo.textContent = `Solo ${nombreParte(c.pistas[solo.parte]).toLowerCase().replace(/ (.)$/, m => m.toUpperCase())}. Salir`;
+    if (solo.parte !== null) bSolo.textContent = `Solo ${c.pistas[solo.parte] ? nombreParte(c.pistas[solo.parte]).toLowerCase().replace(/ (.)$/, m => m.toUpperCase()) : editor.nombrePista(solo.parte).toLowerCase()}. Salir`;
     bTiras.textContent = r.tiras ? 'Enviando a las tiras' : 'Tiras sin usar';
     bTiras.setAttribute('aria-pressed', r.tiras);
     bPared.setAttribute('aria-pressed', pared); escenario.pared(pared ? estado.config.pared_cm : null);
@@ -196,13 +226,15 @@ export async function proyecto(id, estado) {
     const escribe = e.target.matches('textarea, input[type=text]'), tomado = e.target.matches('input, select, textarea');
     if (e.ctrlKey && !e.altKey && !escribe && 'zy'.includes(e.key.toLowerCase())) {
       if (e.key.toLowerCase() === 'y' || e.shiftKey) ed.rehacer(); else ed.deshacer();
-    } else if (e.ctrlKey || e.altKey || e.metaKey || tomado) return;
+    } else if (linea.modo && e.ctrlKey && !e.altKey && !escribe && 'cvd'.includes(e.key.toLowerCase()) && (e.key.toLowerCase() === 'v' ? editor.hayCopia : elegido.tipo === 'bloques')) editor[{ c: 'copiar', v: 'pegar', d: 'repetir' }[e.key.toLowerCase()]]();
+    else if (e.ctrlKey || e.altKey || e.metaKey || tomado) return;
     else if (e.key === ' ') { if (!e.repeat) r.alternar(); }
-    else if (e.key.toLowerCase() === 's' && (solo.parte !== null || elegido.tipo === 'parte')) solo.poner(solo.parte === null ? elegido.parte : null);
+    else if (e.key.toLowerCase() === 's' && (solo.parte !== null || editor.pista() !== null)) solo.poner(solo.parte === null ? editor.pista() : null);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const der = e.key === 'ArrowRight', t = r.t;
       saltar((der ? c.beats.find(b => b > t + 0.03) : c.beats.findLast(b => b < t - 0.03)) ?? (der ? c.duration : 0));
-    } else if (e.key === 'Delete' && elegido.tipo === 'nota') ed.cambiar(x => { x.notas = x.notas.filter(n => n.id !== elegido.id); });
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && elegido.tipo === 'bloques') editor.borrar();
+    else if (e.key === 'Delete' && elegido.tipo === 'nota') ed.cambiar(x => { x.notas = x.notas.filter(n => n.id !== elegido.id); });
     else if (e.key === 'Escape' && corrige !== null) panel.x.corregir(null);
     else if (e.key === 'Escape' && elegido.tipo !== 'cancion') elegir({ tipo: 'cancion' });
     else return;
@@ -211,24 +243,26 @@ export async function proyecto(id, estado) {
   const soltar = e => { if (e.key === ' ' && e.target.tagName === 'BUTTON' && !document.querySelector('dialog[open]')) e.preventDefault(); };
   const cuadro = e => escenario.cuadro(e.detail);
   const volver = () => api('songs/' + id).then(() => r.avisar()).catch(() => {}); // la app se reinició: que cargue la canción
-  const config = () => { escenario.poner(estado.layout.tiras); panel.mostrar(); };
+  const config = () => { escenario.poner(estado.layout.tiras); editor.pintarBiblioteca(); panel.mostrar(); };
   const efectos = async () => { // cambió un efecto propio desde otra pestaña
     if (ed.sinGuardar || escenario.pintura) return;
-    try { const x = await api('songs/' + id); if (vivo && !ed.sinGuardar) { c = x; linea.poner(c); panel.mostrar(); } } catch { /* la próxima */ }
+    try { const x = await api('songs/' + id); if (vivo && !ed.sinGuardar) { c = x; linea.poner(c); editor.pintarBiblioteca(); panel.mostrar(); } } catch { /* la próxima */ }
   };
   const antesDeSalir = e => { if (ed.sinGuardar) e.preventDefault(); };
   ed.addEventListener('cambio', () => {
     if (repetir && !repetir.nota) { repetir = tramo(repetir.start); pintar(); }
-    linea.dibujar(); panel.refrescar();
+    ponerModo(); linea.dibujar(); panel.refrescar();
   });
-  ed.addEventListener('guardado', e => { c = e.detail; linea.poner(c); panel.refrescar(); ritmo.pedir(); });
+  ed.addEventListener('guardado', e => { c = e.detail; linea.poner(c); ponerModo(); panel.refrescar(); ritmo.pedir(); });
   ed.addEventListener('estado', pintarGuardado);
 
   canal.addEventListener('cuadro', cuadro); canal.addEventListener('conectado', volver);
   estado.addEventListener('cambio', config); estado.addEventListener('ajustes', pintar); estado.addEventListener('efectos', efectos); r.addEventListener('cambio', pintar);
   addEventListener('keydown', tecla); addEventListener('keyup', soltar); addEventListener('beforeunload', antesDeSalir);
   r.audio.volume = guardado('volumen', 1);
-  linea.poner(c); config(); pintar(); pintarGuardado();
+  const arriba = h('div', { class: 'arriba' }, editor.biblioteca, h('div', { class: 'escenario' }, lienzo), panel.nodo);
+  editor.biblioteca.hidden = true;
+  linea.poner(c); config(); ponerModo(); pintar(); pintarGuardado();
   r.poner({ tiras: true, cuadro: false, solo: null, parte: null, callar: null });
   r.cargar(id); r.audio.playbackRate = 1;
   requestAnimationFrame(latir);
@@ -236,9 +270,9 @@ export async function proyecto(id, estado) {
 
   return {
     titulo: c.title,
-    junto: h('div', { class: 'fila' }, bDeshacer, bRehacer, cartel),
+    junto: h('div', { class: 'fila' }, cModos, bDeshacer, bRehacer, cartel),
     nodo: h('div', { class: 'proyecto' },
-      h('div', { class: 'arriba' }, h('div', { class: 'escenario' }, lienzo), panel.nodo),
+      arriba,
       h('div', { class: 'transporte' }, play, reloj, bRepetir, bSolo, h('label', {}, 'Velocidad', velocidad), h('label', {}, 'Volumen', volumen),
         h('span', { class: 'empuja' }), zoom, bPared, bCuadro, bTiras),
       linea.nodo),
@@ -247,7 +281,7 @@ export async function proyecto(id, estado) {
       canal.removeEventListener('cuadro', cuadro); canal.removeEventListener('conectado', volver);
       estado.removeEventListener('cambio', config); estado.removeEventListener('ajustes', pintar); estado.removeEventListener('efectos', efectos); r.removeEventListener('cambio', pintar);
       removeEventListener('keydown', tecla); removeEventListener('keyup', soltar); removeEventListener('beforeunload', antesDeSalir);
-      escenario.cerrar(); linea.cerrar();
+      escenario.cerrar(); linea.cerrar(); editor.cerrar();
       r.parte = r.callar = null; r.silenciar(); r.cargar(null);
     },
   };

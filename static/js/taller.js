@@ -180,7 +180,7 @@ export async function taller(id, estado) {
       grupo.value = e.grupo;
       const u = lista[actual]?.usos || [];
       usos.hidden = !u.length;
-      usos.textContent = `Lo usan: ${u.map(x => `${x.title} (${x.partes.map(sonido).join(', ')})`).join('; ')}.${propio() ? ' Si lo cambiás, cambia ahí también.' : ''}`;
+      usos.textContent = `Lo usan: ${u.map(x => `${x.title} (${[...x.partes.map(sonido), ...(x.bloques ? [x.bloques === 1 ? 'un bloque' : x.bloques + ' bloques'] : [])].join(', ')})`).join('; ')}.${propio() ? ' Si lo cambiás, cambia ahí también.' : ''}`;
       bUsar.hidden = con.parte === null || !cancion() || !prueba; bUsar.textContent = `Usar en ${sonido(con.parte)} de ${cancion()?.title}`;
       acciones.replaceChildren(...(borrando ? [h('span', { class: 'crece' }, u.length ? '¿Borrarlo? Donde se usa vuelve el automático.' : '¿Borrar este efecto?'), h('button', { class: 'principal', onclick: borrar }, 'Borrar'), h('button', { class: 'plano', onclick: () => { borrando = false; refrescar(); } }, 'Cancelar')]
         : [h('button', { class: propio() ? '' : 'principal', onclick: copiar }, propio() ? 'Hacer una copia' : 'Copiar para cambiarlo'), propio() && h('button', { class: 'plano', onclick: () => { borrando = true; refrescar(); } }, 'Borrar')].filter(Boolean)));

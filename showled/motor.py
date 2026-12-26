@@ -63,11 +63,11 @@ class Sesion:
         self.song: str | None = None
         self.t, self.marca, self.playing, self.rate = 0.0, 0.0, False, 1.0
         self.tiras, self.cuadro, self.solo = True, False, None
-        self.parte: int | None = None  # el sonido aislado, si hay uno
+        self.parte: int | str | None = None  # el sonido aislado, o la pista del show nuevo
         self.redibujar = False
 
     def pintar(self, dibujo, t: float) -> np.ndarray:
-        if self.parte is not None and hasattr(dibujo, "render_solo"):
+        if self.parte is not None and hasattr(dibujo, "render_solo") and (isinstance(self.parte, int) or isinstance(dibujo, Compositor)):
             return dibujo.render_solo(t, self.parte)
         return dibujo.render(t)
 
@@ -200,7 +200,7 @@ class Motor:
     def cambio_efecto(self, efecto: str) -> None:
         """Un efecto propio cambió: las canciones abiertas que lo usan se arman de nuevo."""
         with self.candado:
-            usan = [k for k, c in self.canciones.items() if any(p.get("efecto") == efecto for p in (c.get("partes_nuevo") or {}).values())]
+            usan = [k for k, c in self.canciones.items() if any(p.get("efecto") == efecto for p in [*(c.get("partes_nuevo") or {}).values(), *(c.get("bloques") or [])])]
         for id in usan:
             try:
                 self.preparar(id)
@@ -233,7 +233,7 @@ class Motor:
             t, playing, rate = float(m["t"]), bool(m["playing"]), float(m.get("rate", 1.0))
             solo = m.get("solo")
             parte = m.get("parte")
-            if not (math.isfinite(t) and 0.05 <= rate <= 4 and all(x is None or isinstance(x, int) for x in (solo, parte))):
+            if not (math.isfinite(t) and 0.05 <= rate <= 4 and all(x is None or isinstance(x, int) for x in (solo, parte if not isinstance(parte, str) else None))):
                 return
         except (KeyError, TypeError, ValueError, AttributeError):
             return

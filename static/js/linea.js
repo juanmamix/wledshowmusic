@@ -1,13 +1,14 @@
 // Línea de tiempo: secciones, energía, lo que hace cada sonido y las notas. Con acercamiento y edición.
 import { h, hora } from './util.js';
 
-const MARGEN = 112, ALTO_SEC = 34, ALTO_ENERGIA = 34, ALTO_NOTAS = 34;
+export const MARGEN = 112;
+const ALTO_SEC = 34, ALTO_ENERGIA = 34, ALTO_NOTAS = 34;
 // cuánto "enciende" cada tipo de sección
 const LUZ = { calma: .10, final: .14, intro: .20, estrofa: .34, coro: .55, subida: .72, drop: 1 };
 export const NOMBRES = { intro: 'Intro', estrofa: 'Estrofa', coro: 'Coro', subida: 'Subida', drop: 'Drop', calma: 'Calma', final: 'Final' };
 export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().replace(/ ([a-e])$/, m => m.toUpperCase());
 
-const ALTO_FILA = 24;
+const ALTO_FILA = 24, ALTO_PISTA = 21;
 /** Las filas que se muestran, de arriba a abajo: el sonido E va con los otros y el agudo al final. */
 export const orden = (pistas, ...tambien) => [0, 1, 9, 2, 3, 4, 5, 6, 8, 7].filter(i => pistas[i]?.usada || tambien.includes(i));
 
@@ -32,6 +33,7 @@ export class Linea {
     this.vigia = new ResizeObserver(() => this.dibujar());
     this.vigia.observe(this.nodo);
   }
+  modo = null; // las pistas de bloques, mientras se edita (pistas.js)
   cerrar() { this.vigia.disconnect(); }
   poner(c) {
     this.c = c;
@@ -64,6 +66,11 @@ export class Linea {
     }
     return Math.round((dist < 1 ? mejor : t) * 1000) / 1000;
   }
+  /** El momento que está tantos pulsos después de t. */
+  sumar(t, pulsos) {
+    const b = this.c.beats, i = Math.max(0, b.findLastIndex(x => x <= t + 1e-3)), k = i + pulsos;
+    return Math.min(this.c.duration, k < b.length ? b[k] + Math.max(0, t - b[i]) : t + pulsos * (b.at(-1) - b[0]) / Math.max(1, b.length - 1));
+  }
   /** El medio pulso [desde, hasta] donde cae t. */
   medioPulso(t) {
     const s = this.c.slots, i = Math.max(0, s.findLastIndex(x => x <= t));
@@ -88,6 +95,7 @@ export class Linea {
       if (punta && (!n || n === punta)) return { que: 'punta', n: punta, fin: cerca(punta, punta.hasta) };
       return n ? { que: 'nota', n } : { que: 'notas' };
     }
+    if (this.modo) return py >= this.arriba ? this.modo.debajo(px, py, t) : { que: 'tiempo' };
     const parte = this.a.corrigiendo(), pista = this.c.pistas[parte];
     if (pista && this.filas[Math.floor((py - this.arriba) / this.fila)] === parte) {
       if (pista.tramos) return { que: 'tramo', suena: !pista.tramos.some(([a, b]) => a <= t && t < b), rango: this.medioPulso(t) };
@@ -100,9 +108,11 @@ export class Linea {
     if (e.button) return;
     const d = this.debajo(e), t = this.tiempo(e);
     if (d.que === 'nada') return;
+    if (d.que === 'nombre' && this.modo) return this.modo.a.elegirPista(d.parte.id);
     if (d.que === 'nombre') return this.a.elegir({ tipo: 'parte', parte: d.parte });
     this.nodo.setPointerCapture(e.pointerId);
-    if (d.que === 'seccion') { this.a.elegir({ tipo: 'seccion', t }); this.a.saltar(t); }
+    if (d.que === 'bloques') { this.gesto = this.modo.apretar(e, d, t); this.dibujar(); }
+    else if (d.que === 'seccion') { this.a.elegir({ tipo: 'seccion', t }); this.a.saltar(t); }
     else if (d.que === 'nota') { this.a.elegir({ tipo: 'nota', id: d.n.id }); this.a.saltar(d.n.desde); }
     else if (d.que === 'tiempo') { this.gesto = { que: 'tiempo' }; this.a.saltar(t); }
     else if (d.que === 'tramo') { this.gesto = { ...d, inicio: d.rango }; this.dibujar(); }
@@ -112,10 +122,11 @@ export class Linea {
   mover_puntero(e) {
     const g = this.gesto, t = this.tiempo(e);
     if (!g) {
-      const d = this.debajo(e).que;
-      this.nodo.style.cursor = { borde: 'ew-resize', punta: 'ew-resize', notas: 'crosshair', golpe: 'cell', tramo: 'cell', nada: 'default' }[d] || 'pointer';
+      const { que: d, cursor } = this.debajo(e);
+      this.nodo.style.cursor = cursor || { borde: 'ew-resize', punta: 'ew-resize', notas: 'crosshair', golpe: 'cell', tramo: 'cell', nada: 'default' }[d] || 'pointer';
       this.hora.hidden = d === 'nada' || d === 'nombre';
-    } else if (g.que === 'tiempo') this.a.saltar(t);
+    } else if (g.bloques) this.modo?.arrastrar(g, e, t);
+    else if (g.que === 'tiempo') this.a.saltar(t);
     else if (g.que === 'tramo') {
       const [a, b] = this.medioPulso(t);
       g.rango = [Math.min(g.inicio[0], a), Math.max(g.inicio[1], b)]; this.dibujar();
@@ -135,7 +146,8 @@ export class Linea {
   soltar() {
     const g = this.gesto;
     this.gesto = null;
-    if (g?.que === 'tramo') this.a.corregirTramo(...g.rango, g.suena);
+    if (g?.bloques) this.modo?.soltar(g);
+    else if (g?.que === 'tramo') this.a.corregirTramo(...g.rango, g.suena);
     else if (g?.que === 'golpe') this.a.corregirGolpe(g.viejo, g.viejo && !g.movido ? null : g.t); // sin arrastrar, un golpe que ya estaba se saca
     else if (g?.que === 'notas') {
       const [a, b] = [g.desde, g.hasta ?? g.desde].sort((x, y) => x - y);
@@ -157,22 +169,24 @@ export class Linea {
   dibujar() {
     if (!this.c) return;
     const quien = this.a.elegido();
-    this.filas = orden(this.c.pistas, quien.tipo === 'parte' ? quien.parte : null);
-    this.nodo.style.height = ALTO_SEC + ALTO_ENERGIA + ALTO_NOTAS + 16 + this.filas.length * ALTO_FILA + 'px';
+    const { modo } = this, altoEnergia = modo ? 0 : ALTO_ENERGIA;
+    this.filas = modo ? modo.filas = modo.a.filas() : orden(this.c.pistas, quien.tipo === 'parte' ? quien.parte : null);
+    this.nodo.style.height = ALTO_SEC + altoEnergia + ALTO_NOTAS + 16 + this.filas.length * (modo ? ALTO_PISTA : ALTO_FILA) + 'px';
     const { c, canvas } = this, W = canvas.clientWidth, H = canvas.clientHeight, dpr = devicePixelRatio || 1;
     if (!c || !W) return;
     canvas.width = W * dpr; canvas.height = H * dpr;
     const g = canvas.getContext('2d'), elegido = this.a.elegido(), hastaT = this.desde + this.visible;
     g.scale(dpr, dpr); g.textBaseline = 'middle';
     const letra = n => { g.font = `${n}px Bahnschrift, "Segoe UI", sans-serif`; };
-    const base = ALTO_SEC + ALTO_ENERGIA + 4;
+    const base = ALTO_SEC + altoEnergia + 4;
     this.arriba = base + 6; this.fila = (H - this.arriba - ALTO_NOTAS - 6) / this.filas.length;
     const yNotas = H - ALTO_NOTAS;
 
     letra(14);
-    g.fillStyle = '#a9aeb9'; g.fillText('Secciones', 12, ALTO_SEC / 2 + 1); g.fillText('Energía', 12, base - ALTO_ENERGIA / 2); g.fillText('Notas', 12, yNotas + ALTO_NOTAS / 2);
+    g.fillStyle = '#a9aeb9'; g.fillText('Secciones', 12, ALTO_SEC / 2 + 1); if (!modo) g.fillText('Energía', 12, base - ALTO_ENERGIA / 2); g.fillText('Notas', 12, yNotas + ALTO_NOTAS / 2);
     const solo = this.a.solo();
-    this.filas.forEach((i, k) => {
+    if (modo) modo.nombres(g, letra);
+    else this.filas.forEach((i, k) => {
       const p = c.pistas[i], y = this.arriba + k * this.fila + this.fila / 2, sel = elegido.tipo === 'parte' && elegido.parte === i;
       g.fillStyle = p.encendida ? p.color : '#4a4e57'; g.fillRect(12, y - 5, 10, 10);
       g.fillStyle = sel ? '#ffcf8a' : p.encendida ? '#eceef2' : '#7d828d'; g.fillText(nombreParte(p), 29, y + 1);
@@ -191,8 +205,9 @@ export class Linea {
     }
     g.fillStyle = '#5b606b';
     const paso = c.duration / c.loud.length;
-    c.loud.forEach((v, i) => { if ((i + 1) * paso >= this.desde && i * paso <= hastaT) g.fillRect(this.x(i * paso), base - v * ALTO_ENERGIA, paso / this.visible * this.ancho + .5, v * ALTO_ENERGIA); });
-    this.filas.forEach((i, k) => {
+    if (!modo) c.loud.forEach((v, i) => { if ((i + 1) * paso >= this.desde && i * paso <= hastaT) g.fillRect(this.x(i * paso), base - v * ALTO_ENERGIA, paso / this.visible * this.ancho + .5, v * ALTO_ENERGIA); });
+    if (modo) modo.dibujar(g, W, letra);
+    else this.filas.forEach((i, k) => {
       const p = c.pistas[i], y = this.arriba + k * this.fila, alto = this.fila - 7;
       g.globalAlpha = 1; g.fillStyle = '#ffffff0a'; g.fillRect(MARGEN, y + 1, this.ancho, this.fila - 3);
       const apagada = (solo === null ? p.encendida : solo === i) ? 1 : .25;

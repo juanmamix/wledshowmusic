@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import math
 
-from . import paleta
+from . import paleta, show as documento
 from .director import DE_ENTRADA, ENERGIAS
 from .efectos import ID, RANGOS, TAMANOS
 from .render import TYPES
 from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
 VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "partes": {}, "notas": [],
-         "golpes": {}, "sonidos": [], "reparto_manual": None, "show": "clasico", "partes_nuevo": {}, "armado": dict(DE_ENTRADA)}
+         "golpes": {}, "sonidos": [], "reparto_manual": None, "show": "clasico", "partes_nuevo": {}, "armado": dict(DE_ENTRADA), "bloques": [], "pistas": {}}
 CAMPOS = tuple(VACIA)
 SHOWS = ("clasico", "nuevo")
 EFECTOS = ("fijo", "crece", "gira", "parpadea")
@@ -152,6 +152,14 @@ def _reparto(r: dict | None) -> dict | None:
     return dict(r)
 
 
+def _pistas(p: dict | None) -> dict:
+    """Las pistas apagadas que no son de un sonido: los sonidos se apagan en partes_nuevo."""
+    p = p or {}
+    if not set(p) <= set(documento.PISTAS):
+        raise ValueError("Pista desconocida")
+    return {k: {"apagada": True} for k, x in p.items() if x.get("apagada") is True}
+
+
 def limpiar(e: dict, duracion: float) -> dict:
     try:
         secciones, p, partes, nuevas = e.get("secciones"), e.get("paleta"), e.get("partes") or {}, e.get("partes_nuevo") or {}
@@ -172,7 +180,7 @@ def limpiar(e: dict, duracion: float) -> dict:
                 "golpes": _golpes({} if golpes is None else golpes, duracion),
                 "sonidos": [_sonido(s, duracion) for s in (e.get("sonidos") or [])[:5000]],
                 "reparto_manual": _reparto(e.get("reparto_manual")), "show": _opcion(e.get("show"), SHOWS, "Show") or "clasico",
-                "armado": _armado(e.get("armado")),
+                "armado": _armado(e.get("armado")), "bloques": documento.propios((e.get("bloques") or [])[:2000], duracion), "pistas": _pistas(e.get("pistas")),
                 "partes_nuevo": {k: x for k, v in nuevas.items() if (x := _parte_nueva(v))}}
     except (AttributeError, KeyError, TypeError) as error:
         raise ValueError("La edición tiene un dato que no se entiende") from error

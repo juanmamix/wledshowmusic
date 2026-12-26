@@ -160,7 +160,7 @@ class Servidor(test_servidor.Servidor):
         c = await self.pedir("POST", f"/api/songs/{id}", json={"edicion": c["edicion"]})
         self.assertEqual(c["pistas"][0]["efecto"], nuevo)
         e = (await self.pedir("GET", "/api/efectos"))["lista"]
-        self.assertEqual(e[nuevo]["usos"], [{"id": id, "title": "Mi tema", "partes": [0]}])
+        self.assertEqual(e[nuevo]["usos"], [{"id": id, "title": "Mi tema", "partes": [0], "bloques": 0}])
         self.assertEqual((e["explosion"]["propio"], e["explosion"]["usos"]), (False, []))
         antes = motor.dibujo(id)
         await self.pedir("POST", f"/api/efectos/{nuevo}", json={"nombre": "Mío", "grupo": "golpes", "receta": TODA})

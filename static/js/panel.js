@@ -18,12 +18,14 @@ export class Panel {
     const { x } = this, que = x.elegido();
     x.escenario.dibujarEn(null);
     this.refrescar = () => {};
-    const vista = { cancion: () => this.cancion(), parte: () => this.parte(que.parte), seccion: () => this.seccion(que), nota: () => this.nota(que.id) }[que.tipo]();
+    const vista = { cancion: () => this.cancion(), parte: () => this.parte(que.parte), seccion: () => this.seccion(que), nota: () => this.nota(que.id), bloques: () => this.deEditor(x.editor.panelBloques()), pista: () => this.deEditor(x.editor.panelPista(que.id)) }[que.tipo]();
     if (!vista) return x.elegir({ tipo: 'cancion' });
     this.nodo.replaceChildren(...(que.tipo === 'cancion' ? [] : [h('button', { class: 'plano volver', onclick: () => x.elegir({ tipo: 'cancion' }) }, '‹ Toda la canción')]), ...vista);
     this.nodo.scrollTop = 0;
     this.refrescar();
   }
+
+  deEditor({ nodos, refrescar }) { this.refrescar = refrescar; return nodos; }
 
   /** Lo editado de cada sonido en el show que se está usando: cada uno guarda lo suyo. */
   partes(e = this.x.ed.e) { return e.show === 'nuevo' ? e.partes_nuevo : e.partes; }
@@ -88,10 +90,13 @@ export class Panel {
       h('span', { class: 'crece' }, h('b', {}, x.nombre), h('br'), h('span', { class: 'suave' }, x.descripcion))));
     const energias = Object.entries({ suave: 'Suave', normal: 'Normal', fuerte: 'Fuerte' }).map(([v, n]) => h('button', { 'data-energia': v, onclick: () => armar({ energia: v }) }, n));
     const version = h('span', { class: 'suave' });
+    const { comparar, editor } = this.x;
+    const bComparar = h('button', { onclick: () => comparar.otra ? comparar.cambiar() : comparar.guardar() }), bOlvidar = h('button', { class: 'plano', onclick: () => comparar.olvidar() }, 'Terminar'), cComparar = h('p', { class: 'nota' });
+    const sacar = editor.volver(), cBloques = h('section', {}, h('h3', {}, 'Bloques'), h('p', { class: 'nota' }, 'Elegí un bloque para cambiarlo. Arrastralo para moverlo, o de una punta para estirarlo. Con Mayús elegís varios; arrastrando en un hueco, también. Con Alt no se pega al pulso.'), sacar.nodo);
     const midiendo = h('div', { class: 'fila suave', role: 'status' }, h('span', { class: 'girando' }), h('span'));
     const cEstilo = h('section', {}, h('h3', {}, 'Estilo'), h('div', { class: 'opciones' }, estilos),
       h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Cuánta energía' }, energias),
-      h('div', { class: 'fila' }, h('button', { title: 'Reparte otros efectos con el mismo estilo. Lo que elegiste a mano se queda. Ctrl+Z vuelve a la de antes.', onclick: () => armar({ semilla: ed.e.armado.semilla % 999 + 1 }) }, 'Otra versión'), version));
+      h('div', { class: 'fila' }, h('button', { title: 'Reparte otros efectos con el mismo estilo. Lo que elegiste a mano se queda. Ctrl+Z vuelve a la de antes.', onclick: () => armar({ semilla: ed.e.armado.semilla % 999 + 1 }) }, 'Otra versión'), version), h('div', { class: 'fila' }, bComparar, bOlvidar), cComparar);
     const pintar = (color, tipo) => ed.cambiar(e => { e.paleta = { principal: color, tipo: tipo || e.paleta?.tipo || 'acento' }; sinColores(e); }, tipo ? null : 'principal');
     let pedido = '';
     const sugerir = async () => {
@@ -116,6 +121,9 @@ export class Panel {
       for (const b of estilos) b.setAttribute('aria-pressed', b.dataset.estilo === ed.e.armado.estilo);
       for (const b of energias) b.setAttribute('aria-pressed', b.dataset.energia === ed.e.armado.energia);
       version.textContent = `Versión ${ed.e.armado.semilla}`;
+      cBloques.hidden = !this.x.editando(); sacar.refrescar();
+      bComparar.textContent = !comparar.otra ? 'Comparar dos versiones' : `Ver la ${comparar.letra === 'A' ? 'B' : 'A'}`; bOlvidar.hidden = cComparar.hidden = !comparar.otra;
+      cComparar.textContent = `Estás en la ${comparar.letra}. Lo que cambies queda en esta; la otra espera como estaba.`;
       const { ritmo } = this.x;
       midiendo.hidden = !ritmo.estado; midiendo.lastChild.textContent = ritmo.estado;
       originales.hidden = !ed.e.paleta && !Object.values(this.partes()).some(p => p.color);
@@ -133,6 +141,7 @@ export class Panel {
         h('span', { class: 'suave' }, hora(n.desde)), h('span', { class: 'crece corta' }, n.texto || 'Sin texto'), n.dibujo && h('span', { class: 'suave' }, 'con dibujo'))));
     };
     return [
+      cBloques,
       h('section', {}, h('h3', {}, 'Show'), h('div', { class: 'fila pareja', role: 'group', 'aria-label': 'Qué show se usa' }, shows), cShow, midiendo),
       cEstilo,
       h('section', {}, h('h3', {}, 'Color principal'), h('div', { class: 'fila' }, principal, rapidos), sugeridas, originales),
@@ -176,6 +185,7 @@ export class Panel {
     const cDonde = h('label', { class: 'campo' }, 'Dónde', donde);
     const intensidad = h('input', { type: 'range', min: '0', max: '150', step: '5', oninput: () => { cambiar('intensidad', intensidad.value / 100, true); cuanto.textContent = intensidad.value + ' %'; } }), cuanto = h('output');
     const volver = h('button', { class: 'plano', onclick: () => ed.cambiar(e => { delete partes(e)[k]; }) }, 'Volver a lo automático');
+    const mios = this.x.editor.volver(k), cMios = h('p', { class: 'nota' }, 'Tus bloques trabados no cambian con lo de arriba.');
     this.refrescar = () => {
       if ((ed.e.show === 'nuevo') !== nuevo) return this.mostrar(); // se deshizo el cambio de show
       const p = c().pistas[i], e = partes(ed.e)[k] || {}, activo = document.activeElement;
@@ -200,14 +210,14 @@ export class Panel {
       if (activo !== intensidad || ed.estado === 'guardado') intensidad.value = Math.round((e.intensidad ?? 1) * 100);
       cuanto.textContent = intensidad.value + ' %';
       paleta.hidden = !e.color; paleta.textContent = ed.e.paleta ? 'Usar el de la paleta' : 'Usar el original';
-      volver.hidden = !Object.keys(e).length;
+      volver.hidden = !Object.keys(e).length; mios.refrescar(); mios.nodo.hidden ||= !nuevo; cMios.hidden = mios.nodo.hidden;
     };
     return [h('section', {}, h('h3', {}, nombreParte(c().pistas[i])),
       h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, bSolo, cOye), separando,
       h('label', { class: 'fila' }, encendida, 'Encendido'),
       cColor,
       nuevo ? h('div', { class: 'campo' }, 'Efecto', h('div', { class: 'fila', style: 'flex-wrap:nowrap' }, efecto, bTaller)) : h('label', { class: 'campo' }, 'Figura', figura), nuevo && h('div', { class: 'campo' }, 'Tamaño', tamano), cDibujo, cDonde,
-      h('label', { class: 'campo' }, h('span', { class: 'fila' }, 'Intensidad', cuanto), intensidad), volver),
+      h('label', { class: 'campo' }, h('span', { class: 'fila' }, 'Intensidad', cuanto), intensidad), volver, cMios, mios.nodo),
     h('section', {}, h('h3', {}, clase ? 'Golpes' : 'Dónde suena'), bCorregir, ayuda, perdidas, detectado)];
   }
 

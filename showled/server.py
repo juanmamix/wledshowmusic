@@ -294,7 +294,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         dibujo = motor.dibujo(id)
         dibujo, muestra = getattr(dibujo, "partitura", dibujo), dibujo
         datos.update(tempo=dibujo.song["tempo"], beats=dibujo.song["beats"])  # los del show elegido
-        return {**datos, "falta_ritmo": song.get("show") == "nuevo" and song["falta_ritmo"], "ritmo_medido": bool(song["ritmo"]), "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
+        armado = [{**p, "bloques": [{k: v for k, v in b.items() if k != "trabado"} for b in p["bloques"]]} for p in muestra.auto] if hasattr(muestra, "auto") else None
+        return {**datos, "auto": armado, "falta_ritmo": song.get("show") == "nuevo" and song["falta_ritmo"], "ritmo_medido": bool(song["ritmo"]), "downbeat": dibujo.downbeat, "medio_tiempo": dibujo.halftime, "loud": resumen(song["loud"]), "pistas": pistas(muestra),
                 "slots": [round(float(t), 3) for t in dibujo.slots], "motor": song.get("motor", 1),
                 "otro": song["otro"], "pistas_audio": biblioteca.pistas(id)}
 
@@ -306,6 +307,16 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         id, body = request.match_info["id"], await cuerpo(request)
         await asyncio.to_thread(biblioteca.guardar_edicion, id, body["edicion"])
         return web.json_response(await asyncio.to_thread(abrir, id))
+
+    async def get_luces(request):
+        """La luz de cada pista a lo largo de un pedazo, para dibujar los bloques."""
+        q, dibujo = request.query, motor.dibujo(request.match_info["id"])
+        ids, desde, hasta, n = q["pistas"].split(",")[:40], float(q["desde"]), float(q["hasta"]), int(q["n"])
+        if not hasattr(dibujo, "luces"):
+            raise ValueError("Esa canción no está abierta en el show nuevo.")
+        if not (0 <= desde < hasta <= 36000 and 1 <= n <= 1000):
+            raise ValueError("Pedazo inválido")
+        return web.Response(body=(await asyncio.to_thread(dibujo.luces, ids, desde, hasta, n)).tobytes())
 
     async def get_reparto(request):
         return web.json_response({"reparto": await asyncio.to_thread(biblioteca.repartir, request.match_info["id"])})
@@ -441,7 +452,7 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.post("/api/songs/{id}/{trabajo:separar|reanalizar|ritmo}", post_trabajo),
         web.get("/api/efectos", get_efectos), web.post("/api/efectos", post_efecto), web.post("/api/efectos/{id}", post_efecto),
         web.post("/api/efectos/{id}/borrar", post_borrar_efecto), web.post("/api/efectos/{id}/usar", post_usar_efecto), web.post("/api/prueba", post_prueba),
-        web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
+        web.get("/api/songs/{id}/luces", get_luces), web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")
 

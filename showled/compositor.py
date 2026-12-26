@@ -21,6 +21,7 @@ from .score import PARTS
 HACER_LUGAR, VUELVE = 0.8, 0.28  # cuánto baja lo de atrás en un golpe, y en cuántos segundos vuelve
 FRENTE = ("acento", "transicion")
 ABREN = ("0", "1", "9", "remate")  # las pistas que piden lugar: bombo, redoble, snare 2 y remates
+EDITADO = ("partes_nuevo", "bloques", "pistas")  # lo que se toca a mano
 MUESTRAS = 14  # cuadros por frase para nivelar, como mucho
 SUBE = (1.0, 1.0, 1.0, 0.9, 1.4)  # cuánto puede reforzar a la melodía el nivelado, por energía: más, y taparía a los golpes
 LLENO, COBERTURA = 0.4, 0.65  # desde cuánta luz cuenta como prendido, y cuánta pantalla puede estarlo
@@ -41,19 +42,21 @@ class Compositor:
         self._colores()
         a = {**director.DE_ENTRADA, **(cancion.get("armado") or {})}
         self.show = director.armar(m, a["estilo"], a["semilla"], a["energia"], cancion.get("partes_nuevo"))
+        self.auto = self.show["pistas"]  # lo que armó el director, sin lo puesto a mano
+        self.show = {**self.show, "pistas": documento.encimar(self.auto, cancion.get("bloques"), cancion.get("pistas"))}
         self.partes = [{**p, "zona": self.zonas[p["donde"]], "color": self.color(p["color"]), "nombre_color": p["color"]}
                        for p in director.identidades(m, director.ESTILOS[self.show["estilo"]], a["semilla"], cancion.get("partes_nuevo"))]
         self.pistas = sorted(self.show["pistas"], key=lambda p: documento.PAPELES.index(p["papel"]))
         self._desde = {p["id"]: [b["desde"] for b in p["bloques"]] for p in self.pistas}
-        self._abren = [p for p in self.pistas if not p["apagada"] and p["bloques"] and p["id"] in ABREN]
+        self._abren = [p for p in self.pistas if not p["apagada"] and p["bloques"] and (p["id"] in ABREN or p["id"] in documento.MIAS)]
         self._frases = [f["desde"] for f in self.show["frases"]]
         self.maestro = [1.0] * len(self._frases)
         if not nivelar:
             return
         clave = self._clave()
         if clave not in _NIVELES:
-            if cancion.get("partes_nuevo"):  # se nivela con el show sin editar: si no, desharía lo que se edita
-                Compositor({**cancion, "partes_nuevo": {}}, layout, strobes=strobes, gamma=gamma, musica=m)
+            if any(cancion.get(k) for k in EDITADO):  # se nivela con el show sin editar: si no, desharía lo que se edita
+                Compositor({**cancion, **dict.fromkeys(EDITADO)}, layout, strobes=strobes, gamma=gamma, musica=m)
             else:
                 self._nivelar()
                 while len(_NIVELES) >= 16:
@@ -104,14 +107,26 @@ class Compositor:
         """Cuánto queda de lo de atrás: un golpe lo baja un instante para que se lea, y un remate lo baja mientras dura."""
         baja = 0.0
         for p in self._abren:
-            if x := self.activo(p, t):
+            if (x := self.activo(p, t)) and x["efecto"] in self.musica.efectos:
                 if p["id"] == "remate":
                     baja = max(baja, 0.8)
                     continue
-                desde, _, i, _ = self.musica.golpe(x["cuando"]["golpe"], t, x["cuando"]["separa"])
+                if "golpe" in x["cuando"]:
+                    desde, _, i, _ = self.musica.golpe(x["cuando"]["golpe"], t, x["cuando"]["separa"])
+                elif "cada" in x["cuando"]:
+                    desde, _, i = self.cada(x["cuando"]["cada"], self._donde(t)[1])
+                else:  # algo que dura: lo puesto a mano en su propia pista tiene que verse
+                    baja = max(baja, 0.5 * min(1.0, x["fuerza"])) if p["id"] in documento.MIAS else baja
+                    continue
                 if i >= 0:
                     baja = max(baja, math.exp(-desde / VUELVE) * min(1.0, x["fuerza"]))
         return 1 - HACER_LUGAR * baja
+
+    def cada(self, pulsos: float, pulso: float) -> tuple[float, float, int]:
+        """(desde el último, hasta el próximo, número) de un golpe cada tantos pulsos, contados desde el 1."""
+        n = math.floor(pulso / pulsos + 1e-6)
+        desde = max(0.0, pulso - n * pulsos) * self.periodo
+        return desde, pulsos * self.periodo - desde, n
 
     # ---------- dibujo ----------
     def _pista(self, p: dict, t: float, b: int, pulso: float, frase: int):
@@ -133,11 +148,15 @@ class Compositor:
         """(opacidad con su fuerza, color, opacidad de la receta) de un bloque que está sonando, o nada."""
         k, golpe, n, con, sube, baja = x["fuerza"], False, 0, "wub", 0.02, 0.12
         env = self.senales.valor(con, t, sube, baja)
-        desde, falta, largo = t - x["desde"], x["hasta"] - t, x["hasta"] - x["desde"]
+        a, z = x.get("de") or (x["desde"], x["hasta"])  # un pedazo sigue por donde iba el bloque entero
+        desde, falta, largo = t - a, z - t, z - a
         if "golpe" in x["cuando"]:
             desde, falta, n, golpea = self.musica.golpe(x["cuando"]["golpe"], t, x["cuando"]["separa"])
             golpe, env = True, math.exp(-desde / 0.2)
             k *= 0.55 + 0.45 * golpea if desde < falta else 1.0
+        elif "cada" in x["cuando"]:
+            desde, falta, n = self.cada(x["cuando"]["cada"], pulso)
+            golpe, env = True, math.exp(-desde / 0.2)
         elif "sonido" in x["cuando"]:
             parte, desde, n = self.suena_en(t)
             if parte != (-1 if x["cuando"]["sonido"] is None else x["cuando"]["sonido"]):
@@ -165,10 +184,30 @@ class Compositor:
         """Una sola parte sobre negro, aunque esté apagada."""
         C = np.zeros((self.L.n, 3))
         if 0 <= t < self.song["duration"]:
-            p = next(p for p in self.pistas if p["id"] == str(parte))
-            if hecho := self._pista(p, t, *self._donde(t)):
+            p = next((p for p in self.pistas if p["id"] == str(parte)), None)
+            if p and (hecho := self._pista(p, t, *self._donde(t))):
                 C = hecho[1] * hecho[0][:, None]
         return np.clip(C, 0, 1)
+
+    def luces(self, ids: list[str], desde: float, hasta: float, n: int) -> np.ndarray:
+        """Cómo se ve cada pista a lo largo del tiempo: bytes (pista, tira, columna, rgb). Para dibujar los bloques con su luz."""
+        paso, cuales = (hasta - desde) / n, [next((p for p in self.pistas if p["id"] == i), None) for i in ids]
+        veces = max(1, min(3, round(paso / 0.04)))  # de lejos, un golpe entra entero en una columna: se busca su mejor momento
+        out, zonas = np.zeros((len(ids), len(self.L.counts), n, 3)), [self.L.dev == d for d in range(len(self.L.counts))]
+        for c in range(n):
+            for v in range(veces):
+                t = desde + (c + (v + 0.5) / veces) * paso
+                if not 0 <= t < self.song["duration"]:
+                    continue
+                donde = self._donde(t)
+                for k, p in enumerate(cuales):
+                    if p and (hecho := self._pista(p, t, *donde)):
+                        C = hecho[1] * hecho[0][:, None]
+                        for d, z in enumerate(zonas):
+                            x = C[z].mean(axis=0)
+                            if x.sum() > out[k, d, c].sum():
+                                out[k, d, c] = x
+        return np.round(np.clip(1.8 * out, 0, 1) ** 0.6 * 255).astype(np.uint8)
 
     def render(self, t: float) -> np.ndarray:
         L, C = self.L, np.zeros((self.L.n, 3))

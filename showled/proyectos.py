@@ -32,7 +32,7 @@ VERSION = 1
 PAPELERA = ".papelera"
 OTRO = "analisis-otro.json"
 # lo que habla de las letras o del pulso de un análisis: cada análisis tiene lo suyo
-DEL_ANALISIS = ("stems", "reparto", "reparto_de", "reparto_manual", "compas", "partes", "partes_nuevo", "sonidos")
+DEL_ANALISIS = ("stems", "reparto", "reparto_de", "reparto_manual", "compas", "partes", "partes_nuevo", "sonidos", "bloques")
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
 RESERVADOS = {"con", "prn", "aux", "nul", *(f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10))}
 
@@ -140,15 +140,16 @@ class Proyectos:
         return sorted(out, key=lambda x: -(x["editado"] or x["creado"]))
 
     def usos(self) -> dict[str, list[dict]]:
-        """Qué canciones usan cada efecto propio, y en qué partes."""
+        """Qué canciones usan cada efecto propio: en qué sonidos y en cuántos bloques."""
         out: dict[str, list[dict]] = {}
         for _, x in self._todos():
             suyos: dict[str, list[int]] = {}
+            sueltos = [b["efecto"] for b in x.get("bloques") or [] if PROPIO.match(b.get("efecto") or "")]
             for k, p in (x.get("partes_nuevo") or {}).items():
                 if PROPIO.match(p.get("efecto") or ""):
                     suyos.setdefault(p["efecto"], []).append(int(k))
-            for e, partes in suyos.items():
-                out.setdefault(e, []).append({"id": x["id"], "title": x["nombre"], "partes": sorted(partes)})
+            for e in {*suyos, *sueltos}:
+                out.setdefault(e, []).append({"id": x["id"], "title": x["nombre"], "partes": sorted(suyos.get(e, [])), "bloques": sueltos.count(e)})
         return out
 
     def buscar(self, archivo: Path | None = None, origen: str | None = None) -> dict | None:
@@ -261,7 +262,7 @@ class Proyectos:
         medido = self._ritmo(datos)
         return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "falta_ritmo": medido is None, "efectos_propios": self.propios.todos(), "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
-                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado")}}
+                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado", "bloques", "pistas")}}
 
     def _cambiar(self, id: str, **cambios) -> None:
         with self.candado:
