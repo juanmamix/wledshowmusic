@@ -23,6 +23,7 @@ HACER_LUGAR, VUELVE = 0.8, 0.28  # cuánto baja lo de atrás en un golpe, y en c
 FRENTE = ("acento", "transicion")
 ABREN = ("0", "1", "9", "remate")  # las pistas que piden lugar: bombo, redoble, snare 2 y remates
 EDITADO = ("partes_nuevo", "bloques", "pistas")  # lo que se toca a mano
+JUNTOS = 0.05  # segundos: dos que prenden más cerca que esto se ven como uno
 CORRE = 0.15  # segundos antes de un bombo en que el subgrave empieza a apagarse
 PISTAS_DE_GOLPES = {str(i) for i in documento.GOLPES.values()}
 MUESTRAS = 14  # cuadros por frase para nivelar, como mucho
@@ -128,25 +129,36 @@ class Compositor:
         return 1 - HACER_LUGAR * baja
 
     def _muy_seguidos(self) -> list[float]:
-        """Bordes [desde, hasta, desde, hasta...] de donde lo puesto a mano prende más de tres veces por segundo: ahí no puede llenar una pantalla."""
-        prende: list[float] = []
+        """Bordes [desde, hasta, desde, hasta...] de donde lo puesto a mano, sumado a los golpes que ya había, prende más de tres
+        veces por segundo: ahí no puede llenar una pantalla. Trabar un golpe automático no cuenta como algo nuevo."""
+        nuevos: list[float] = []
+        golpes: list[float] = []
         for p in self.pistas:
             for x in p["bloques"] if not p["apagada"] else ():
-                if not x["trabado"] or x["efecto"] not in self.musica.efectos:
+                if x["efecto"] not in self.musica.efectos or not (x["trabado"] or p["id"] in ABREN):
                     continue
-                prende.append(x["desde"])
-                if "cada" in x["cuando"]:
-                    prende += np.arange(x["desde"], x["hasta"], x["cuando"]["cada"] * self.periodo).tolist()
-                elif "golpe" in x["cuando"]:
-                    prende += [g[0] for g in self.musica.golpes[x["cuando"]["golpe"]] if x["desde"] <= g[0] < x["hasta"]]
-                elif "sonido" in x["cuando"]:
-                    prende += [a for a, _, _ in self.tramos if x["desde"] <= a < x["hasta"]]
-        prende = sorted({round(t, 2) for t in prende})
+                if "golpe" in x["cuando"]:
+                    v = self.musica.golpes[x["cuando"]["golpe"]]
+                    ralos = self.musica._ralear(v, x["cuando"]["separa"] * self.periodo * 0.9)
+                    (golpes if p["id"] == str(documento.GOLPES[x["cuando"]["golpe"]]) else nuevos).extend(float(g[0]) for g in ralos if x["desde"] <= g[0] < x["hasta"])
+                elif not x["trabado"]:
+                    golpes.append(x["desde"])
+                elif "cada" in x["cuando"]:
+                    nuevos += np.arange(x["desde"], x["hasta"], x["cuando"]["cada"] * self.periodo).tolist()
+                else:
+                    nuevos += [x["desde"], *(a for a, _, _ in self.tramos if "sonido" in x["cuando"] and x["desde"] <= a < x["hasta"])]
+        prende: list[tuple[float, bool]] = []
+        for t, nuevo in sorted([(t, True) for t in nuevos] + [(t, False) for t in golpes]):
+            if prende and t - prende[-1][0] < JUNTOS:  # a la vez: es un solo destello
+                prende[-1] = (prende[-1][0], prende[-1][1] or nuevo)
+            else:
+                prende.append((t, nuevo))
         bordes: list[float] = []
-        for a, z in zip(prende, prende[3:]):
-            if z - a < 1:
+        for k in range(len(prende) - 3):
+            a, z = prende[k][0], prende[k + 3][0]
+            if z - a < 1 and any(nuevo for _, nuevo in prende[k:k + 4]):
                 if bordes and a - 0.5 <= bordes[-1]:
-                    bordes[-1] = z + 0.5
+                    bordes[-1] = max(bordes[-1], z + 0.5)
                 else:
                     bordes += [a - 0.1, z + 0.5]
         return bordes

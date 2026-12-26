@@ -129,7 +129,7 @@ class EnElShow(unittest.TestCase):
         a = self.drop["desde"]
         fuerte = {"donde": "las dos", "fuerza": 1.5, "tamano": "fuerte"}
         cortos = [mio("mios_a", a + 0.15 * k, a + 0.15 * k + 0.1, f"c{k}", **fuerte) for k in range(30)]
-        casos = {f"{e} {q}": [mio("mios_a", a, a + 5, efecto=e, cuando={"cada": q}, **fuerte)] for e in ("explosion", "portazo") for q in (0.25, 0.5)}
+        casos = {f"{e} {q}": [mio("mios_a", a, a + 5, efecto=e, cuando={"cada": q}, **fuerte)] for e in ("explosion", "portazo") for q in (0.25, 0.5, 1)}
         casos |= {"cortos": cortos, "dos pistas": [mio("mios_a", a, a + 5, efecto="explosion", cuando={"cada": 0.5}, **fuerte), mio("0", a, a + 5, "m2", efecto="portazo", cuando={"golpe": "platillos", "separa": 0}, **fuerte)]}
         t = np.arange(a, a + 5, 0.025)
         for nombre, bloques in casos.items():
