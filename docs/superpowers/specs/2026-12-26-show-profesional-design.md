@@ -20,7 +20,7 @@ Medido el 26 de diciembre sobre copias de cinco canciones de Juan, sin la mezcla
 | El drop no es el punto más alto | En 3 de 5 es más oscuro que otra parte (Infected: drop 0,17, estrofa 0,30). En Gunslinger, drop, estrofa y coro dan casi lo mismo |
 | El redoble tapa todo | El monitor entero destella de 23 a 131 veces por minuto, y hasta 6 en un segundo. En Gunslinger es donde más pasa |
 | Se pierde en la pared | "Dos puntos que giran" baja de 0,57 a 0,20 de contraste al difuminar mucho; "Desde abajo", de 0,98 a 0,71 |
-| Los destellos blancos no rinden | La TV entera en blanco pide unos 1.850 mA y el tope es 800: WLED la baja a cerca de un tercio |
+| Los destellos blancos no rinden | La TV entera en blanco pide unos 1.850 mA y el tope es 800: WLED la baja a menos de la mitad |
 | Sobra margen | La mitad del tiempo la TV usa menos de 110 mA. El motor tarda 0,1 ms por cuadro y tiene 25; veinte capas con estela tardan 0,7 |
 
 El consumo y la pared son estimaciones: el primero usa los 55 mA por LED configurados en WLED; la distancia real a la pared no está medida.
