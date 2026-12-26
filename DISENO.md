@@ -26,7 +26,10 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
 2. **Análisis, una vez por tema** (`analysis.py`): pulso y compás, bombo / redoblante / platillos,
    secciones (intro, estrofa, subida, drop, calma, final), nota de la melodía, envolvente del "wub"
    y apertura del filtro. Demucs opcional (RTX 3070 Ti) para separar instrumentos de verdad.
-3. **Show** (`render.py`): `render(t)` sin estado, así pausar y saltar funciona siempre.
+3. **Show:** `render(t)` sin estado, así pausar y saltar funciona siempre. Hay dos, y cada proyecto elige (`show` en `proyecto.json`):
+   - **Clásico** (`score.py`, `render.py`): una figura por sonido.
+   - **Nuevo:** `show.py` arma pistas con bloques, `efectos.py` dibuja cada receta, `compositor.py` las mezcla por capas,
+     `senales.py` da las curvas que las mueven y `salida.py` calcula corriente y luz en la pared. Usa `ScoreRenderer` solo para saber qué suena.
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
 6. **Sonidos** (`sonidos.py`): agrupa por timbre cada medio pulso de la mezcla; cambiar cuesta y los compases parecidos deciden juntos.

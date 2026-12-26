@@ -127,8 +127,12 @@ class Capas(unittest.TestCase):
         np.testing.assert_array_equal(f[:, CAPA.dev == 1], cuadros(Compositor(CANCION, CAPA), t)[:, CAPA.dev == 1])
 
     def test_sin_destellos(self):
-        f = cuadros(Compositor(CANCION, CAPA, strobes=False), np.arange(40, 90, 0.05))
-        self.assertLessEqual(f.max(), 0.85)
+        """Para alguien fotosensible: nada pasa del 60 % y ninguna pantalla se prende casi entera de golpe."""
+        f = cuadros(Compositor(CANCION, CAPA, strobes=False), np.arange(0, CANCION["duration"], 0.025)).max(2)
+        self.assertLessEqual(f.max(), 0.6)
+        for d in (0, 1):
+            llena = (f[:, CAPA.dev == d] > 0.4).mean(1) > 0.8
+            self.assertEqual(int((llena[1:] & ~llena[:-1]).sum()), 0)
 
     def test_canciones_raras(self):
         a = CANCION

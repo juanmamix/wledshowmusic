@@ -1,6 +1,6 @@
-# Traspaso (25 dic 2026)
+# Traspaso (26 dic 2026)
 
-Leer primero este archivo, después `docs/superpowers/specs/2026-12-25-interfaz-web-design.md`.
+Leer primero este archivo, después `docs/superpowers/specs/2026-12-26-show-profesional-design.md`: es el rumbo aprobado.
 
 ## Estado
 - **Etapa 1 de la interfaz: hecha.** Proyectos, reproducción, vista previa, retardo por tira, calibración e ícono.
@@ -17,9 +17,13 @@ Leer primero este archivo, después `docs/superpowers/specs/2026-12-25-interfaz-
 - **Demucs:** anda (placa RTX 3070 Ti, 10 a 15 s por canción). Sirve para el pulso, los golpes y escuchar pistas. No sirve para
   encontrar los sonidos: se midió y repetía peor que la mezcla.
 
+- **Show 3, etapa 1: hecha** (plan `docs/superpowers/plans/2026-12-26-etapa-1-motor-y-efectos.md`). Motor por capas y 24 efectos, vista de la
+  pared y tope de corriente leído del WLED. Los proyectos siguen en clásico hasta que Juan elija "Nuevo". Medido en seis canciones: el drop es
+  lo más luminoso y hay hasta 3 destellos grandes por segundo. Probado en Chrome con tiras simuladas, **no en las tiras reales**.
+
 ## Próximo paso
-Aprobado por Juan, en este orden: **taller de efectos** (unas 15 figuras nuevas, grandes y claras, y una sección para crear
-propias con un sonido en repetición) y **espectro con parecidos** (marcar un sonido, buscar parecidos y sugerir efectos).
+Show 3, **etapa 2: el director** (arma el show entero con estilos; reemplaza a `show.basico`). Antes, que Juan vea la etapa 1 en las tiras:
+si la vista de la pared coincide, y qué efectos se notan y cuáles no. El análisis de canciones quedó para el 27 de diciembre o después.
 
 1. **Recordarle a Juan** que señale en qué parte de Gunslinger pasa esto, y no corregirlo antes de hablarlo:
    - se superponen efectos y, con el rebote en la pared, casi no se notan;

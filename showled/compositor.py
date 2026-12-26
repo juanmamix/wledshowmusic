@@ -12,7 +12,7 @@ from bisect import bisect_right
 import numpy as np
 
 from . import paleta, show as documento
-from .efectos import DE_FABRICA, Momento, pintar
+from .efectos import DE_FABRICA, TOPE_SUAVE, Momento, pintar
 from .render import WHITE
 from .salida import consumo
 from .score import PARTS, ScoreRenderer
@@ -206,6 +206,8 @@ class Compositor:
         m = Momento(t=t, desde=desde, falta=falta, periodo=self.periodo, pulso=pulso, n=max(0, n), golpe=golpe, env=env,
                     senal=lambda nombre: self.senales.valor(nombre, t, 0.03, 0.15), sentido=x["sentido"], largo=largo)
         a, rgb = pintar(efecto["receta"], self.L, self.zonas[x["donde"]], m, self.color(x["color"]), self._tonos["segundo"], tamano=x["tamano"], estrobos=self.strobes)
+        if x["efecto"] == "estallido" and not self.strobes:
+            k *= 0.6  # la entrada al drop se nota, pero no es un destello
         return np.clip(a * k, 0, 1) if x["efecto"] != "apagon" else a, rgb
 
     def _donde(self, t: float) -> tuple[int, float, int]:
@@ -267,8 +269,14 @@ class Compositor:
 
     def _limitar(self, atras: np.ndarray, tapa: np.ndarray, adelante: np.ndarray) -> np.ndarray:
         """Junta todo. Si una tira se pasa de corriente, baja primero lo de atrás y recién después el conjunto."""
-        junta = lambda k: np.clip(atras * k * (1 - tapa[:, None]) + adelante, 0, 1)
+        junta = lambda k: np.clip(atras * k * (1 - tapa[:, None]) + adelante, 0, 1 if self.strobes else TOPE_SUAVE)
         C = junta(1.0)
+        if not self.strobes:  # sin destellos: un cuarto de cada pantalla queda siempre por debajo de "prendido"
+            for d in range(len(self.L.counts)):
+                z = self.L.dev == d
+                if (piso := float(np.quantile(C[z].max(axis=1), 0.25))) > 0.95 * LLENO:
+                    C[z] *= 0.95 * LLENO / piso
+            atras, adelante, tapa = C, np.zeros_like(C), np.zeros(self.L.n)
         if not self.limites:
             return C
         gasto = lambda x: consumo(x, self.L, gamma=self.gamma, brillos=[l["factor"] if l else 0.0 for l in self.limites])
