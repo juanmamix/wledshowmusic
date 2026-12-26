@@ -8,12 +8,13 @@ import math
 import re
 
 from . import paleta
+from .director import DE_ENTRADA, ENERGIAS
 from .efectos import ID, TAMANOS
 from .render import TYPES
 from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
 VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "partes": {}, "notas": [],
-         "golpes": {}, "sonidos": [], "reparto_manual": None, "show": "clasico", "partes_nuevo": {}}
+         "golpes": {}, "sonidos": [], "reparto_manual": None, "show": "clasico", "partes_nuevo": {}, "armado": dict(DE_ENTRADA)}
 CAMPOS = tuple(VACIA)
 SHOWS = ("clasico", "nuevo")
 EFECTOS = ("fijo", "crece", "gira", "parpadea")
@@ -89,6 +90,19 @@ def _parte_nueva(e: dict) -> dict:
     return out
 
 
+def _armado(a: dict | None) -> dict:
+    """Con qué estilo, versión y energía arma el show nuevo."""
+    if a == []:
+        raise ValueError("Armado inválido")
+    a = {**DE_ENTRADA, **(a or {})}
+    if not isinstance(a["estilo"], str) or not ID.match(a["estilo"]):
+        raise ValueError("Estilo inválido")
+    if isinstance(a["semilla"], bool) or not isinstance(a["semilla"], int) or not 1 <= a["semilla"] <= 9999:
+        raise ValueError("Versión inválida")
+    _opcion(a["energia"], ENERGIAS, "Energía")
+    return {k: a[k] for k in DE_ENTRADA}
+
+
 def _dibujo(d: dict | None) -> dict | None:
     if not d:
         return None
@@ -160,6 +174,7 @@ def limpiar(e: dict, duracion: float) -> dict:
                 "golpes": _golpes({} if golpes is None else golpes, duracion),
                 "sonidos": [_sonido(s, duracion) for s in (e.get("sonidos") or [])[:5000]],
                 "reparto_manual": _reparto(e.get("reparto_manual")), "show": _opcion(e.get("show"), SHOWS, "Show") or "clasico",
+                "armado": _armado(e.get("armado")),
                 "partes_nuevo": {k: x for k, v in nuevas.items() if (x := _parte_nueva(v))}}
     except (AttributeError, KeyError, TypeError) as error:
         raise ValueError("La edición tiene un dato que no se entiende") from error

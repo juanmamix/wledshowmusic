@@ -1,0 +1,67 @@
+{
+ "nombre": "Concierto",
+ "descripcion": "Golpes grandes, oscuridad antes del drop y un estallido al entrar.",
+ "orden": 1,
+ "luz": {
+  "calma": 0.08,
+  "intro": 0.1,
+  "final": 0.06,
+  "estrofa": 0.15,
+  "coro": 0.23,
+  "subida": 0.2,
+  "drop": 0.34
+ },
+ "protagonistas": {
+  "boca": 1,
+  "pendulo": 1,
+  "cometa": 1,
+  "escalera": 0.9,
+  "sube_baja": 0.9,
+  "marea": 0.7,
+  "mitades": 0.7,
+  "mordida": 0.7,
+  "respiracion": 0.5,
+  "cinta": 0.6
+ },
+ "tamano": "normal",
+ "hueco": [0.5, 0.6, 0.8, 0.9, 1],
+ "fondo": {
+  "efectos": ["aurora", "brasas"],
+  "fuerza": [0.7, 0.55, 0.3, 0.16, 0.1]
+ },
+ "golpes": {
+  "bombo": {
+   "efectos": ["martillazo", "explosion"],
+   "donde": "tv",
+   "papel": "base",
+   "separa": [0, 4, 2, 1, 1],
+   "fuerza": [0, 0.6, 0.8, 0.9, 1]
+  },
+  "redoble": {
+   "efectos": ["latigazo", "portazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 2, 1, 1],
+   "fuerza": [0, 0, 0.7, 0.9, 1]
+  },
+  "platillos": {
+   "efectos": ["portazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 0, 0],
+   "fuerza": [0, 0, 0, 0, 0]
+  },
+  "agudo": {
+   "efectos": ["eco", "salto"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [4, 4, 2, 2, 2],
+   "fuerza": [0.6, 0.7, 0.8, 0.85, 0.85]
+  }
+ },
+ "remate": ["eco", "temblor", "espejo"],
+ "apoyo": 0.4,
+ "dialogo": true,
+ "apagon": true,
+ "estallido": "fuerte"
+}

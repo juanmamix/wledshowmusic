@@ -230,7 +230,7 @@ def _tiempo(capa: dict, m: Momento, estrobos: bool) -> tuple[float, int] | None:
         return (p, n) if 0 <= p < 1 else None
     veces = (m.pulso - capa["retraso"]) / pulsos
     if capa["apura"] and m.desde > m.largo / 2:
-        veces *= 2
+        veces *= 2 if m.desde < 0.8 * m.largo else 4
     return veces % 1, math.floor(veces)
 
 
@@ -297,6 +297,11 @@ def pintar(receta: dict, L, zona, m: Momento, papel, segundo, *, tamano: str = "
     if not estrobos and not any(c["color"] == "negro" for c in receta["capas"]):
         alfa = alfa * TOPE_SUAVE
     return alfa, rgb
+
+
+def se_desplaza(receta: dict) -> bool:
+    """Si la figura principal viaja por el marco, en vez de prender y apagar en su lugar."""
+    return any(c["mov"] in ("avanza", "vaiven", "lleva", "salta") or c["forma"] == "onda" for c in receta["capas"])
 
 
 # ---------- los de fábrica ----------

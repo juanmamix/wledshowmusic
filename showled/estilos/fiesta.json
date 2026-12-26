@@ -1,0 +1,65 @@
+{
+ "nombre": "Fiesta",
+ "descripcion": "Siempre arriba: más golpes, saltos entre pantallas y dos colores.",
+ "orden": 4,
+ "luz": {
+  "calma": 0.13,
+  "intro": 0.15,
+  "final": 0.1,
+  "estrofa": 0.22,
+  "coro": 0.29,
+  "subida": 0.25,
+  "drop": 0.38
+ },
+ "protagonistas": {
+  "mitades": 1,
+  "escalera": 1,
+  "cometa": 1,
+  "pendulo": 0.9,
+  "sube_baja": 0.9,
+  "boca": 0.8,
+  "marea": 0.6,
+  "mordida": 0.6
+ },
+ "tamano": "normal",
+ "hueco": [0.8, 0.9, 1, 1, 1],
+ "fondo": {
+  "efectos": ["brasas", "aurora"],
+  "fuerza": [0.7, 0.6, 0.35, 0.25, 0.2]
+ },
+ "golpes": {
+  "bombo": {
+   "efectos": ["explosion", "martillazo", "portazo"],
+   "donde": "las dos",
+   "papel": "base",
+   "separa": [4, 2, 1, 1, 1],
+   "fuerza": [0.5, 0.7, 0.9, 1, 1]
+  },
+  "redoble": {
+   "efectos": ["salto", "latigazo"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [0, 4, 1, 1, 1],
+   "fuerza": [0, 0.6, 0.8, 0.9, 1]
+  },
+  "platillos": {
+   "efectos": ["portazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 2, 2],
+   "fuerza": [0, 0, 0, 0.35, 0.4]
+  },
+  "agudo": {
+   "efectos": ["eco", "latigazo"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [4, 2, 2, 2, 2],
+   "fuerza": [0.7, 0.8, 0.85, 0.9, 0.9]
+  }
+ },
+ "remate": ["temblor", "eco", "mitades"],
+ "apoyo": 0.5,
+ "dialogo": false,
+ "apagon": true,
+ "estallido": "fuerte"
+}

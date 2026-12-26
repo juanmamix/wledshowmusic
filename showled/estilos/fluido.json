@@ -1,0 +1,64 @@
+{
+ "nombre": "Fluido",
+ "descripcion": "Todo se desliza, sin destellos ni cortes.",
+ "orden": 2,
+ "luz": {
+  "calma": 0.09,
+  "intro": 0.11,
+  "final": 0.07,
+  "estrofa": 0.15,
+  "coro": 0.21,
+  "subida": 0.18,
+  "drop": 0.3
+ },
+ "protagonistas": {
+  "marea": 1,
+  "cometa": 1,
+  "cinta": 1,
+  "espejo": 1,
+  "pendulo": 1,
+  "sube_baja": 0.8,
+  "respiracion": 0.6
+ },
+ "tamano": "normal",
+ "hueco": [0.7, 0.8, 0.9, 0.9, 1],
+ "fondo": {
+  "efectos": ["aurora", "horizonte"],
+  "fuerza": [0.8, 0.7, 0.45, 0.3, 0.22]
+ },
+ "golpes": {
+  "bombo": {
+   "efectos": ["eco", "explosion"],
+   "donde": "tv",
+   "papel": "base",
+   "separa": [0, 0, 4, 2, 2],
+   "fuerza": [0, 0, 0.45, 0.55, 0.65]
+  },
+  "redoble": {
+   "efectos": ["latigazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 4, 2],
+   "fuerza": [0, 0, 0, 0.4, 0.5]
+  },
+  "platillos": {
+   "efectos": ["portazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 0, 0],
+   "fuerza": [0, 0, 0, 0, 0]
+  },
+  "agudo": {
+   "efectos": ["eco"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [4, 4, 4, 4, 4],
+   "fuerza": [0.4, 0.45, 0.5, 0.5, 0.5]
+  }
+ },
+ "remate": [],
+ "apoyo": 0.45,
+ "dialogo": true,
+ "apagon": false,
+ "estallido": null
+}

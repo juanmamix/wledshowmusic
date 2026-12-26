@@ -262,7 +262,7 @@ class Proyectos:
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
         return {**analisis, "id": id, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
-                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo")}}
+                **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado")}}
 
     def _cambiar(self, id: str, **cambios) -> None:
         with self.candado:

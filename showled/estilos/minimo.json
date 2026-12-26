@@ -1,0 +1,64 @@
+{
+ "nombre": "Mínimo",
+ "descripcion": "Pocas figuras y mucha oscuridad: cada golpe se ve solo.",
+ "orden": 3,
+ "luz": {
+  "calma": 0.04,
+  "intro": 0.05,
+  "final": 0.03,
+  "estrofa": 0.08,
+  "coro": 0.12,
+  "subida": 0.11,
+  "drop": 0.2
+ },
+ "protagonistas": {
+  "pendulo": 1,
+  "cinta": 1,
+  "espejo": 1,
+  "cometa": 0.8,
+  "sube_baja": 1,
+  "escalera": 0.7,
+  "respiracion": 0.6
+ },
+ "tamano": "suave",
+ "hueco": [0.2, 0.3, 0.5, 0.6, 0.8],
+ "fondo": {
+  "efectos": ["brasas", "aurora"],
+  "fuerza": [0.35, 0.25, 0.08, 0, 0]
+ },
+ "golpes": {
+  "bombo": {
+   "efectos": ["explosion", "martillazo"],
+   "donde": "tv",
+   "papel": "base",
+   "separa": [0, 0, 4, 2, 2],
+   "fuerza": [0, 0, 0.7, 0.9, 1]
+  },
+  "redoble": {
+   "efectos": ["portazo", "latigazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 2, 2],
+   "fuerza": [0, 0, 0, 0.8, 0.9]
+  },
+  "platillos": {
+   "efectos": ["portazo"],
+   "donde": "monitor",
+   "papel": "acento",
+   "separa": [0, 0, 0, 0, 0],
+   "fuerza": [0, 0, 0, 0, 0]
+  },
+  "agudo": {
+   "efectos": ["salto", "eco"],
+   "donde": "las dos",
+   "papel": "acento",
+   "separa": [8, 8, 4, 4, 4],
+   "fuerza": [0.4, 0.4, 0.5, 0.6, 0.6]
+  }
+ },
+ "remate": [],
+ "apoyo": 0,
+ "dialogo": true,
+ "apagon": true,
+ "estallido": "normal"
+}
