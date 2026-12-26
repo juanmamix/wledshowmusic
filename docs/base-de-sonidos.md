@@ -4,7 +4,7 @@ La arman Juan (escucha) y Claude (mira y mide). Sirve para pasar después cada f
 **Una figura vale recién cuando Juan la confirma de oído.** Hasta entonces es una hipótesis de lo que se ve.
 
 Para verla: `python tools/espectrograma.py "proyectos/<canción>"` y abrir `espectrograma/visor.html` en esa carpeta.
-En Gunslinger se agregan `165 0.144` (tempo y segundo del primer "1"). El control "Mostrar solo lo que supere" esconde lo que suena más bajo.
+En Gunslinger se agregan `165 0.144` (tempo y segundo del primer "1"). El control "Mostrar solo lo que supere" esconde lo que suena más bajo, y "Oír solo lo que se ve" también lo calla.
 
 ## Figuras
 
@@ -26,6 +26,39 @@ Estado: **sí** = lo dijo Juan de oído; **pendiente** = solo lo vio Claude.
 | F12 | Cola de platillo o impacto | Nube de agudos que baja despacio | 0:00 a 0:05 | pendiente |
 | F13 | Ruido que anuncia un golpe | Nube de agudos que crece | 0:09.5 a 0:11.7 | pendiente |
 | F14 | "Snare 2": golpe de otro instrumento más una voz | Raya ancha de agudos y, unos 70 ms después, rayitas horizontales entre 250 Hz y 2,6 kHz | 0:36.13 a 0:36.33 | sí |
+
+## Qué se muestra y qué solo se oye
+
+**Regla de Juan (26 dic):** con el control del espectrograma en **-10 dB** quedan los rasgos que las luces tienen que mostrar. Lo que está
+por debajo es detalle para el oído y no se representa. En el show Nuevo desde el 26 dic.
+
+El corte se mide contra el percentil 99,8 de la canción, con +3 dB por octava (`showled/visible.py`, que también usa el visor). Sin ese realce no es el mismo corte.
+
+| Canción | Imagen que queda | Tiempo sin nada visible |
+|---|---|---|
+| Gunslinger | 9,0 % | 15 % |
+| OVER YOU | 8,2 % | 17 % |
+| Infected Mushroom | 11,8 % | 11 % |
+| Pray For Riddim | 9,2 % | sin medir |
+
+En Gunslinger, los drops dejan 13 a 15 % de la imagen y la calma o el final, menos de 1 %.
+
+**En el show Nuevo** (el Clásico no lo usa; las mezclas de más de 15 minutos tampoco):
+
+- Las melodías y el fondo siguen lo que se ve; donde no se ve nada, no prenden. Lo puesto a mano prende siempre.
+- Los golpes que no pasan el corte en su zona se descartan.
+- El subgrave (30-70 Hz) tiene su luz abajo en la TV. Se apaga 0,15 s antes de cada bombo: sin eso, el bombo resaltaba mucho menos.
+- Donde queda a la vista menos del 2 % de la imagen (promedio de 4 s) hay velas: una cada cuatro LEDs, lentas, con el color principal,
+  a unos 8 de 255. **Falta que Juan las vea en las tiras.** La fuerza está en `director.py`, pista "velas".
+
+Correlación entre la luz real (con la gamma) y la parte de la imagen que queda a la vista:
+
+| Canción | Antes | Ahora |
+|---|---|---|
+| Gunslinger | 0,25 | 0,42 |
+| OVER YOU | 0,39 | 0,55 |
+| Pray For Riddim | 0,12 | 0,30 |
+| Infected Mushroom | 0,51 | 0,50 |
 
 ## Reglas que ya se probaron
 
