@@ -18,6 +18,7 @@ from .audio import FASE_CLIC
 from .compositor import Compositor
 from .config import clean_config
 from .layout import Layout
+from .prueba import Prueba
 from .render import to_bytes
 from .salida import MA_PLACA, MA_POR_LED
 from .score import ScoreRenderer
@@ -25,6 +26,7 @@ from .score import ScoreRenderer
 FPS = 40  # las tiras de WLED refrescan a 42 como mucho
 SIN_NOTICIAS = 3.0  # la página cerrada o colgada cuenta como pausa
 CALIBRAR = "calibrar"
+TALLER = "taller:"  # más la clave de la página: el efecto que está probando
 
 
 def patron_de_prueba(L: Layout) -> np.ndarray:
@@ -80,6 +82,8 @@ class Motor:
         self.sender = wled.DDPSender()
         self.canciones: dict[str, dict] = {}
         self.dibujos: dict[str, object] = {}
+        self.pruebas: dict[str, dict] = {}  # lo que pidió cada taller abierto
+        self._bases: dict[str, tuple] = {}  # la canción ya preparada para probar efectos
         self.topes: dict[str, dict] = {}  # por dirección
         self.sesiones: list[Sesion] = []
         self.manda: Sesion | None = None
@@ -101,6 +105,11 @@ class Motor:
             canciones = dict(self.canciones)
         # armar puede tardar: afuera del candado, así las luces siguen
         dibujos = {k: self._armar(c, config, layout) for k, c in canciones.items()}
+        for k, pedido in list(self.pruebas.items()):
+            try:
+                dibujos[k] = self._prueba(pedido, config, layout)
+            except (ValueError, OSError):  # la canción ya no está
+                self.pruebas.pop(k, None)
         with self.candado:
             self.config, self.layout, self.dibujos = config, layout, dibujos
             self.dibujos[CALIBRAR] = Clics(layout, config["estrobos"])
@@ -130,8 +139,9 @@ class Motor:
             brillo = 1.0 if x.get("brillo_maximo") else x.get("brillo", 0) / 255
             limites.append({"ma": x["tope_ma"] - MA_PLACA, "factor": self.config["brillo"] * d["brillo"] * brillo} if sirve else None)
         for dibujo in self.dibujos.values():
-            if isinstance(dibujo, Compositor):
-                dibujo.limites = limites
+            c = dibujo.c if isinstance(dibujo, Prueba) else dibujo
+            if isinstance(c, Compositor):
+                c.limites = limites
 
     def poner_config(self, raw: dict) -> None:
         config = clean_config(raw)
@@ -156,13 +166,50 @@ class Motor:
             for viejo in [k for k in self.canciones if k not in en_uso]:
                 del self.canciones[viejo], self.dibujos[viejo]
             self.canciones[id], self.dibujos[id] = cancion, dibujo
+            self._bases.pop(id, None)
             self._repartir_topes()
             self.ultima = id
             for s in self.sesiones:
                 s.redibujar |= s.song == id
 
+    # ---------- el taller de efectos ----------
+    def _prueba(self, pedido: dict, config: dict, layout: Layout) -> Prueba:
+        id = str(pedido["song"])
+        guardada = self._bases.get(id)
+        if not guardada or guardada[0] is not config:
+            guardada = config, Compositor(self.proyectos.cargar(id), layout, strobes=config["estrobos"], gamma=config["gamma"], nivelar=False)
+            self._bases = {**dict(list(self._bases.items())[-2:]), id: guardada}
+        return Prueba(guardada[1], pedido)
+
+    def probar(self, clave: str, pedido: dict) -> dict:
+        """Deja listo un efecto suelto para la página que lo pidió. Devuelve qué se repite y cómo se ve."""
+        clave = TALLER + clave
+        with self.candado_config:
+            prueba = self._prueba(pedido, self.config, self.layout)
+            with self.candado:
+                en_uso = {s.song for s in self.sesiones} | {clave}
+                for vieja in [k for k in self.pruebas if k not in en_uso]:
+                    del self.pruebas[vieja]
+                    self.dibujos.pop(vieja, None)
+                self.pruebas[clave], self.dibujos[clave] = pedido, prueba
+                self._repartir_topes()
+                for s in self.sesiones:
+                    s.redibujar |= s.song == clave
+        return prueba.datos()
+
+    def cambio_efecto(self, efecto: str) -> None:
+        """Un efecto propio cambió: las canciones abiertas que lo usan se arman de nuevo."""
+        with self.candado:
+            usan = [k for k, c in self.canciones.items() if any(p.get("efecto") == efecto for p in (c.get("partes_nuevo") or {}).values())]
+        for id in usan:
+            try:
+                self.preparar(id)
+            except (ValueError, OSError):
+                pass
+
     def olvidar(self, id: str) -> None:
         with self.candado:
+            self._bases.pop(id, None)
             self.canciones.pop(id, None)
             self.dibujos.pop(id, None)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -16,7 +17,7 @@ from aiohttp import WSMsgType, web
 
 from . import audio, paleta, sources, stems, wled
 from .config import DEFAULT_CONFIG, clean_config  # noqa: F401  (los usan preview y tools)
-from .efectos import DE_FABRICA, GRUPOS, TAMANOS
+from .efectos import DE_FABRICA, GRUPOS, LLAVES, MAX_CAPAS, NUMEROS, PIEZAS, SENALES, TAMANOS
 from .layout import default_sides
 from .director import ESTILOS
 from .motor import CALIBRAR, Motor, Sesion
@@ -145,11 +146,15 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
              "lados": d["lados"] or default_sides(d["leds"], d["aspecto"])}
             for i, d in enumerate(motor.config["devices"])]}
 
+    def catalogo() -> dict:
+        todos = {**DE_FABRICA, **biblioteca.propios.todos()}
+        return {"lista": {k: {"nombre": e["nombre"], "grupo": e["grupo"], "propio": k not in DE_FABRICA} for k, e in todos.items()}, "grupos": GRUPOS, "tamanos": TAMANOS}
+
     async def state():
         return {"config": motor.config, "layout": layout_info(), "tiras": estado_tiras,
                 "songs": await asyncio.to_thread(biblioteca.listar),
                 "tipos": TYPES, "figuras": {**FIGURAS, DIBUJO: "Dibujo propio"}, "donde": DONDE,
-                "efectos": {"lista": {k: {"nombre": e["nombre"], "grupo": e["grupo"]} for k, e in DE_FABRICA.items()}, "grupos": GRUPOS, "tamanos": TAMANOS},
+                "efectos": await asyncio.to_thread(catalogo),
                 "estilos": {k: {"nombre": e["nombre"], "descripcion": e["descripcion"]} for k, e in ESTILOS.items()},
                 "demucs": stems.available()}
 
@@ -322,6 +327,53 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
             app["abrir_carpeta"](await asyncio.to_thread(biblioteca.carpeta, id))
         return web.json_response({"ok": True, "id": id})
 
+    # ---------- taller de efectos ----------
+    def efectos() -> dict:
+        usos, propios = biblioteca.usos(), biblioteca.propios.todos()
+        lista = {k: {"nombre": e["nombre"], "grupo": e["grupo"], "receta": e["receta"], "propio": k in propios, "usos": usos.get(k, [])}
+                 for k, e in {**DE_FABRICA, **propios}.items()}
+        return {"lista": lista, "piezas": PIEZAS, "numeros": NUMEROS, "senales": SENALES, "llaves": LLAVES, "grupos": GRUPOS, "tamanos": TAMANOS, "max_capas": MAX_CAPAS}
+
+    def cambiar_efecto(hacer, *datos) -> dict:
+        id = hacer(*datos) or datos[0]
+        motor.cambio_efecto(id)
+        motor.avisar({"tipo": "efectos"})
+        return {"id": id}
+
+    async def get_efectos(_):
+        return web.json_response(await asyncio.to_thread(efectos))
+
+    async def post_efecto(request):
+        e = await cuerpo(request)
+        return web.json_response(await asyncio.to_thread(cambiar_efecto, biblioteca.propios.guardar, request.match_info.get("id"), e["nombre"], e["grupo"], e["receta"]))
+
+    async def post_borrar_efecto(request):
+        return web.json_response(await asyncio.to_thread(cambiar_efecto, biblioteca.propios.borrar, request.match_info["id"]))
+
+    async def post_usar_efecto(request):
+        """Se lo pone a un sonido de una canción, con el lugar y el tamaño con que se probó."""
+        efecto, e = request.match_info["id"], await cuerpo(request)
+
+        def usar():
+            if efecto not in catalogo()["lista"]:
+                raise ValueError("Ese efecto ya no está.")
+            cancion = biblioteca.poner_efecto(e["song"], e["parte"], efecto, e["donde"], e["tamano"])
+            if e["song"] in motor.canciones:
+                motor.preparar(e["song"])
+            return cancion
+
+        return web.json_response(await asyncio.to_thread(usar))
+
+    async def post_prueba(request):
+        e = await cuerpo(request)
+        if not re.fullmatch(r"[0-9a-z-]{1,40}", str(e["clave"])):
+            raise ValueError("Pedido inválido")
+
+        def probar():
+            return {**motor.probar(e["clave"], e), "pistas_audio": biblioteca.pistas(e["song"])}
+
+        return web.json_response(await asyncio.to_thread(probar))
+
     async def post_trabajo(request):
         """Tareas largas sobre un proyecto: separar las pistas para escucharlas, analizarlo de nuevo o medir su ritmo."""
         id, hacer = request.match_info["id"], {"separar": biblioteca.separar, "reanalizar": biblioteca.reanalizar, "ritmo": biblioteca.medir_ritmo}
@@ -386,6 +438,8 @@ def make_app(data_dir: Path, lan: bool = False, proyectos: Path | None = None,
         web.get("/api/songs/{id}", get_song), web.post("/api/songs/{id}", post_song),
         web.post("/api/songs/{id}/{accion:renombrar|duplicar|borrar|carpeta|alternar}", post_accion),
         web.post("/api/songs/{id}/{trabajo:separar|reanalizar|ritmo}", post_trabajo),
+        web.get("/api/efectos", get_efectos), web.post("/api/efectos", post_efecto), web.post("/api/efectos/{id}", post_efecto),
+        web.post("/api/efectos/{id}/borrar", post_borrar_efecto), web.post("/api/efectos/{id}/usar", post_usar_efecto), web.post("/api/prueba", post_prueba),
         web.get("/api/songs/{id}/reparto", get_reparto), web.get("/api/paletas", get_paletas), web.get("/media/{id}", get_media), web.get("/ws", websocket), web.post("/api/cerrar", post_cerrar),
     ])
     app.router.add_static("/static", ROOT / "static")

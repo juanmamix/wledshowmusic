@@ -12,7 +12,7 @@ from bisect import bisect_right
 import numpy as np
 
 from . import director, paleta, show as documento
-from .efectos import DE_FABRICA, TOPE_SUAVE, Momento, pintar
+from .efectos import TOPE_SUAVE, Momento, pintar
 from .render import WHITE
 from .salida import consumo
 from .musica import Musica
@@ -30,8 +30,9 @@ _NIVELES: dict[str, list[float]] = {}  # se arma de nuevo en cada retoque: nivel
 
 class Compositor:
     def __init__(self, cancion: dict, layout, *, strobes: bool = True, limites: list[dict | None] | None = None, gamma: float = 2.0,
-                 musica: Musica | None = None):
-        """limites: por tira, {"ma": corriente que queda para los LEDs, "factor": brillo total aplicado} o None."""
+                 musica: Musica | None = None, nivelar: bool = True):
+        """limites: por tira, {"ma": corriente que queda para los LEDs, "factor": brillo total aplicado} o None.
+        nivelar: ajustar la luz de cada frase; para probar un efecto suelto no hace falta, y es lo que más tarda."""
         self.song, self.L, self.strobes, self.limites, self.gamma = cancion, layout, strobes, limites, gamma
         self.musica = m = musica or Musica(cancion, layout, strobes)
         self.song = m.song  # con la base rítmica ya puesta
@@ -40,13 +41,15 @@ class Compositor:
         self._colores()
         a = {**director.DE_ENTRADA, **(cancion.get("armado") or {})}
         self.show = director.armar(m, a["estilo"], a["semilla"], a["energia"], cancion.get("partes_nuevo"))
-        self.partes = [{**p, "zona": self.zonas[p["donde"]], "color": self.color(p["color"])}
+        self.partes = [{**p, "zona": self.zonas[p["donde"]], "color": self.color(p["color"]), "nombre_color": p["color"]}
                        for p in director.identidades(m, director.ESTILOS[self.show["estilo"]], a["semilla"], cancion.get("partes_nuevo"))]
         self.pistas = sorted(self.show["pistas"], key=lambda p: documento.PAPELES.index(p["papel"]))
         self._desde = {p["id"]: [b["desde"] for b in p["bloques"]] for p in self.pistas}
         self._abren = [p for p in self.pistas if not p["apagada"] and p["bloques"] and p["id"] in ABREN]
         self._frases = [f["desde"] for f in self.show["frases"]]
         self.maestro = [1.0] * len(self._frases)
+        if not nivelar:
+            return
         clave = self._clave()
         if clave not in _NIVELES:
             if cancion.get("partes_nuevo"):  # se nivela con el show sin editar: si no, desharía lo que se edita
@@ -114,11 +117,22 @@ class Compositor:
     def _pista(self, p: dict, t: float, b: int, pulso: float, frase: int):
         """(opacidad, color) de la pista en t, o nada."""
         x = self.activo(p, t)
-        efecto = x and DE_FABRICA.get(x["efecto"])
+        efecto = x and self.musica.efectos.get(x["efecto"])
         if not efecto or not x["fuerza"]:
             return None
-        env = self.senales.valor("wub", t, 0.02, 0.12)
-        k, golpe, n = x["fuerza"], False, 0
+        hecho = self.bloque(x, efecto["receta"], t, b, pulso)
+        if not hecho:
+            return None
+        maestro = self.maestro[frase]
+        k = {"protagonista": maestro, "fondo": min(1.0, maestro), "base": min(1.0, maestro ** 0.5)}.get(p["papel"], maestro if x["efecto"] == "carga" else 1.0)
+        if x["efecto"] == "estallido" and not self.strobes:
+            k *= 0.6  # la entrada al drop se nota, pero no es un destello
+        return (np.clip(hecho[0] * k, 0, 1) if x["efecto"] != "apagon" else hecho[2]), hecho[1]
+
+    def bloque(self, x: dict, receta: dict, t: float, b: int, pulso: float):
+        """(opacidad con su fuerza, color, opacidad de la receta) de un bloque que está sonando, o nada."""
+        k, golpe, n, con, sube, baja = x["fuerza"], False, 0, "wub", 0.02, 0.12
+        env = self.senales.valor(con, t, sube, baja)
         desde, falta, largo = t - x["desde"], x["hasta"] - t, x["hasta"] - x["desde"]
         if "golpe" in x["cuando"]:
             desde, falta, n, golpea = self.musica.golpe(x["cuando"]["golpe"], t, x["cuando"]["separa"])
@@ -128,17 +142,20 @@ class Compositor:
             parte, desde, n = self.suena_en(t)
             if parte != (-1 if x["cuando"]["sonido"] is None else x["cuando"]["sonido"]):
                 return None
-            env = self.senales.valor("wub" if parte >= 0 else "volumen", t, 0.04, 0.2)
+            con, sube, baja = "wub" if parte >= 0 else "volumen", 0.04, 0.2
+            env = self.senales.valor(con, t, sube, baja)
             k *= 0.7 + 0.3 * env
             largo = self.tramos[n][1] - self.tramos[n][0]
-        maestro = self.maestro[frase]
-        k *= {"protagonista": maestro, "fondo": min(1.0, maestro), "base": min(1.0, maestro ** 0.5)}.get(p["papel"], maestro if x["efecto"] == "carga" else 1.0)
+
+        def senal(nombre: str, suave: float = 0.0) -> float:
+            if nombre != "propio":
+                return self.senales.valor(nombre, t, 0.03 + 0.3 * suave, 0.15 + 0.9 * suave)
+            return math.exp(-desde / (0.2 + 0.6 * suave)) if golpe else self.senales.valor(con, t, sube + 0.3 * suave, baja + 0.9 * suave)
+
         m = Momento(t=t, desde=desde, falta=falta, periodo=self.periodo, pulso=pulso, n=max(0, n), golpe=golpe, env=env,
-                    senal=lambda nombre: self.senales.valor(nombre, t, 0.03, 0.15), sentido=x["sentido"], largo=largo)
-        a, rgb = pintar(efecto["receta"], self.L, self.zonas[x["donde"]], m, self.color(x["color"]), self._tonos["segundo"], tamano=x["tamano"], estrobos=self.strobes)
-        if x["efecto"] == "estallido" and not self.strobes:
-            k *= 0.6  # la entrada al drop se nota, pero no es un destello
-        return np.clip(a * k, 0, 1) if x["efecto"] != "apagon" else a, rgb
+                    senal=senal, sentido=x["sentido"], largo=largo)
+        a, rgb = pintar(receta, self.L, self.zonas[x["donde"]], m, self.color(x["color"]), self._tonos["segundo"], tamano=x["tamano"], estrobos=self.strobes)
+        return a * k, rgb, a
 
     def _donde(self, t: float) -> tuple[int, float, int]:
         b, ph = self.partitura._beat(t)

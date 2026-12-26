@@ -24,6 +24,7 @@ from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
 from .layout import Layout
 from .render import TYPES
 from .score import VOCES, ScoreRenderer
+from .propios import PROPIO, Propios
 from .sources import MEDIA_EXT
 
 VERSION = 1
@@ -121,6 +122,7 @@ class Proyectos:
     def __init__(self, raiz: Path, cache: Path):
         self.raiz, self.cache = Path(raiz), Path(cache)
         self._leido: tuple | None = None
+        self.propios = Propios(self.raiz / ".efectos")
         self.raiz.mkdir(parents=True, exist_ok=True)
         self.candado, self.candado_wav = threading.RLock(), threading.Lock()
         for resto in self.raiz.glob(".tmp-*"):  # altas que se cortaron; las de hoy pueden estar en curso
@@ -152,6 +154,18 @@ class Proyectos:
         out = [{"id": x["id"], "title": x["nombre"], "duration": x.get("duracion", 0),
                 "creado": x.get("creado", 0), "editado": x.get("editado")} for _, x in self._todos()]
         return sorted(out, key=lambda x: -(x["editado"] or x["creado"]))
+
+    def usos(self) -> dict[str, list[dict]]:
+        """Qué canciones usan cada efecto propio, y en qué partes."""
+        out: dict[str, list[dict]] = {}
+        for _, x in self._todos():
+            suyos: dict[str, list[int]] = {}
+            for k, p in (x.get("partes_nuevo") or {}).items():
+                if PROPIO.match(p.get("efecto") or ""):
+                    suyos.setdefault(p["efecto"], []).append(int(k))
+            for e, partes in suyos.items():
+                out.setdefault(e, []).append({"id": x["id"], "title": x["nombre"], "partes": sorted(partes)})
+        return out
 
     def buscar(self, archivo: Path | None = None, origen: str | None = None) -> dict | None:
         marca = huella(archivo) if archivo else None
@@ -261,7 +275,7 @@ class Proyectos:
         figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
         medido = self._ritmo(datos)
-        return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "falta_ritmo": medido is None, "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
+        return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "falta_ritmo": medido is None, "efectos_propios": self.propios.todos(), "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
                 **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado")}}
 
@@ -275,6 +289,16 @@ class Proyectos:
         """La edición completa. Si algo no es válido, no cambia nada."""
         with self.candado:
             self._cambiar(id, **limpiar(edicion, self._uno(id)[1]["duracion"]))
+
+    def poner_efecto(self, id: str, parte: int, efecto: str, donde: str, tamano: str) -> dict:
+        """El efecto de un sonido en el show nuevo, sin tocar lo demás. Devuelve el nombre de la canción y qué show usa."""
+        with self.candado:
+            datos = self._uno(id)[1]
+            edicion = {k: datos.get(k, VACIA[k]) for k in CAMPOS}
+            partes = edicion["partes_nuevo"] or {}
+            edicion["partes_nuevo"] = {**partes, str(parte): {**partes.get(str(parte), {}), "efecto": efecto, "donde": donde, "tamano": tamano}}
+            self.guardar_edicion(id, edicion)
+        return {"title": datos["nombre"], "show": edicion["show"]}
 
     def repartir(self, id: str) -> dict:
         """Qué sonidos serían A, B, C y D con las secciones de ahora. Solo lo propone."""

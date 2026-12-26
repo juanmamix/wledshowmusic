@@ -5,11 +5,10 @@ La página manda siempre la edición completa. Lo que falta o es None queda en a
 from __future__ import annotations
 
 import math
-import re
 
 from . import paleta
 from .director import DE_ENTRADA, ENERGIAS
-from .efectos import ID, TAMANOS
+from .efectos import ID, RANGOS, TAMANOS
 from .render import TYPES
 from .score import DIBUJO, DONDE, FIGURAS, GOLPES, PARTS, VOCES
 
@@ -18,7 +17,6 @@ VACIA = {"secciones": None, "compas": 0, "medio_tiempo": None, "paleta": None, "
 CAMPOS = tuple(VACIA)
 SHOWS = ("clasico", "nuevo")
 EFECTOS = ("fijo", "crece", "gira", "parpadea")
-RANGOS = re.compile(r"^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$")
 
 
 def _numero(v, minimo: float, maximo: float) -> float:

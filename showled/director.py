@@ -70,7 +70,7 @@ def identidades(musica: Musica, estilo: dict, semilla: int, editadas: dict | Non
         e = (editadas or {}).get(str(i), {})
         out.append({**auto, "color": e.get("color") or f"parte:{i}", "intensidad": float(e.get("intensidad", 1.0)), "fijo": bool(e.get("donde")),
                     "encendida": e.get("encendida", auto["encendida"]), "donde": e.get("donde") or auto["donde"],
-                    "efecto": e["efecto"] if e.get("efecto") in DE_FABRICA else auto["efecto"],
+                    "efecto": e["efecto"] if e.get("efecto") in musica.efectos else auto["efecto"],
                     "tamano": e["tamano"] if e.get("tamano") in TAMANOS else auto["tamano"]})
     return out
 

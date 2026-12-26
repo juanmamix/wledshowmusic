@@ -7,6 +7,7 @@ from bisect import bisect_right
 import numpy as np
 
 from . import ritmo
+from .efectos import DE_FABRICA
 from .score import VOCES, ScoreRenderer
 from .senales import Senales
 
@@ -20,6 +21,7 @@ class Musica:
     def __init__(self, cancion: dict, layout, strobes: bool = True):
         cancion = ritmo.aplicar(cancion)
         self.song, self.L = cancion, layout
+        self.efectos = {**DE_FABRICA, **(cancion.get("efectos_propios") or {})}
         self.partitura = ScoreRenderer({**cancion, "partes": {}}, layout, strobes=strobes)  # golpes y sonidos, ya corregidos
         self.periodo, self.senales = self.partitura.period, Senales(cancion)
         self.golpes = {n: self._ralear(self.partitura.hits[k], 0.16) for n, k in CLASES.items()}

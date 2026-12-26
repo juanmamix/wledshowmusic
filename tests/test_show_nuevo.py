@@ -157,7 +157,7 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(c.close)
         e = await (await c.get("/api/state")).json()
         self.assertEqual(len(e["efectos"]["lista"]), 26)
-        self.assertEqual(e["efectos"]["lista"]["cometa"], {"nombre": "Cometa", "grupo": "melodia"})
+        self.assertEqual(e["efectos"]["lista"]["cometa"], {"nombre": "Cometa", "grupo": "melodia", "propio": False})
         self.assertEqual(set(e["efectos"]["tamanos"]), {"suave", "normal", "fuerte"})
 
 

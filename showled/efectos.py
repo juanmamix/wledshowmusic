@@ -17,7 +17,7 @@ PIEZAS = {
               "arco": "Arco por arriba", "vertical": "De abajo a arriba", "horizontal": "De lado a lado",
               "cruza": "Cruza las dos pantallas", "pantallas": "Una pantalla y la otra", "onda": "Onda", "chispas": "Chispas", "bruma": "Bruma"},
     "desde": {"inicio": "El principio", "fin": "El final", "medio": "El medio", "puntas": "Las puntas"},
-    "lados": {"todos": "Todo el marco", "arriba_abajo": "Arriba y abajo", "costados": "Los costados", "arriba": "Arriba", "abajo": "Abajo"},
+    "lados": {"todos": "Todo el marco", "arriba_abajo": "Arriba y abajo", "costados": "Los costados", "arriba": "Arriba", "abajo": "Abajo", "dibujo": "Donde yo dibuje"},
     "mov": {"avanza": "Avanza", "vaiven": "Va y viene", "crece": "Crece", "sigue": "Sigue al sonido", "lleva": "Lo lleva la nota",
             "salta": "Salta", "tiembla": "Tiembla", "quieto": "Quieto"},
     "curva": {"pareja": "Pareja", "acelera": "Acelera", "frena": "Frena", "rebota": "Rebota"},
@@ -32,6 +32,7 @@ GRUPOS = {"golpes": "Golpes", "wubs": "Graves y wubs", "melodia": "Melodía", "f
 NUMEROS = {"ancho": (0.05, 1, 0.35), "pulsos": (0, 32, 1), "viaje": (0.05, 1, 1), "retraso": (0, 8, 0), "fuerza": (0, 1, 1), "estela": (0, 1, 0)}
 LLAVES = {"llega": "Llega con el golpe", "alterna": "Alterna el sentido", "apaga": "Se apaga", "apura": "Se apura"}
 MAX_CAPAS = 3
+RANGOS = re.compile(r"^\d{1,4}(-\d{1,4})?(,\d{1,4}(-\d{1,4})?)*$")  # "0-15,30": LEDs de una tira
 ID = re.compile(r"^[a-z0-9_]{1,40}$")
 TOPE_SUAVE = 0.6  # con los destellos apagados
 
@@ -47,7 +48,7 @@ class Momento:
     n: int = 0                      # número de golpe
     golpe: bool = True              # una pasada por golpe, o se repite mientras suena
     env: float = 1.0                # fuerza del sonido ahora
-    senal: Callable[[str], float] = lambda nombre: 0.0
+    senal: Callable[..., float] = lambda nombre, suave=0.0: 0.0  # suave: 0 sigue de cerca, 1 va lento
     sentido: int = 1
     largo: float = 1.0              # segundos que dura el bloque
 
@@ -75,7 +76,14 @@ def limpiar_capa(c: dict) -> dict:
     for clave, m in mueve.items():
         if not isinstance(m, dict) or m.get("con") not in SENALES or not isinstance(m.get("cuanto"), (int, float)) or not math.isfinite(m["cuanto"]):
             raise ValueError("Señal inválida")
-        out["mueve"][clave] = {"con": m["con"], "cuanto": max(-1, min(1, m["cuanto"]))}
+        suave = m.get("suave", 0)
+        if isinstance(suave, bool) or not isinstance(suave, (int, float)) or not math.isfinite(suave):
+            raise ValueError("Señal inválida")
+        out["mueve"][clave] = {"con": m["con"], "cuanto": max(-1, min(1, m["cuanto"])), "suave": round(4 * max(0, min(1, suave))) / 4}
+    if dibujo := c.get("dibujo"):  # qué LEDs de cada tira, para lados = "dibujo"
+        if not isinstance(dibujo, list) or not all(isinstance(x, str) and (not x or RANGOS.match(x)) for x in dibujo):
+            raise ValueError("Dibujo inválido")
+        out["dibujo"] = dibujo[:8]
     return out
 
 
@@ -134,9 +142,26 @@ def _ruido(paso: int) -> float:
     return x - math.floor(x)
 
 
-def _mascara(L, lados: str) -> np.ndarray:
-    """Los LEDs de esos lados. Una tira que no los tiene (una línea) entra entera."""
-    guardadas = L.__dict__.setdefault("_mascaras", {})
+def _dibujados(L, dibujo: tuple) -> np.ndarray:
+    m = np.zeros(L.n, bool)
+    for d, rangos in enumerate(dibujo[:len(L.counts)]):
+        suyos = np.flatnonzero(L.dev == d)
+        for r in filter(None, rangos.split(",")):
+            a, _, b = r.partition("-")
+            m[suyos[int(a):int(b or a) + 1]] = True
+    return m
+
+
+def _mascara(L, capa: dict) -> np.ndarray:
+    """Los LEDs de esos lados. Una tira que no los tiene (una línea) entra entera; de un dibujo, solo lo dibujado."""
+    lados, guardadas = capa["lados"], L.__dict__.setdefault("_mascaras", {})
+    if lados == "dibujo":
+        clave = tuple(capa.get("dibujo") or ())
+        if clave not in guardadas:
+            if len(guardadas) > 200:  # cada trazo del taller deja uno
+                guardadas.clear()
+            guardadas[clave] = _dibujados(L, clave)
+        return guardadas[clave]
     if lados not in guardadas:
         arriba, abajo, costados = L.v == 1, L.v == 0, (L.u == 0) | (L.u == 1)
         m = {"todos": np.ones(L.n, bool), "arriba_abajo": arriba | abajo, "costados": costados, "arriba": arriba, "abajo": abajo}[lados].copy()
@@ -161,7 +186,7 @@ def _a_lo_ancho(L) -> np.ndarray:
 
 def _recorrido(capa: dict, L, zona, invertir: bool):
     """(posición 0..1 de cada LED en el recorrido, si da la vuelta, qué LEDs entran)"""
-    forma, circular, entra = capa["forma"], False, zona & _mascara(L, capa["lados"])
+    forma, circular, entra = capa["forma"], False, zona & _mascara(L, capa)
     if forma in ("vuelta", "onda"):
         c, circular = L.ang, True
     elif forma == "enfrentados":
@@ -254,7 +279,7 @@ def _capa(capa: dict, L, zona, m: Momento, tamano: str, estrobos: bool):
     p, vez = tiempo
     w, fuerza = capa["ancho"], capa["fuerza"]
     for clave, x in capa["mueve"].items():
-        v = x["cuanto"] * (m.env if x["con"] == "propio" else m.senal(x["con"]))
+        v = x["cuanto"] * (m.senal(x["con"], x["suave"]) if x["suave"] else m.env if x["con"] == "propio" else m.senal(x["con"]))
         w, fuerza = (w + v, fuerza) if clave == "ancho" else (w, fuerza + v)
     k = {"suave": (0.65, 0.6), "normal": (1, 0.85), "fuerte": (1.35, 1)}[tamano] if capa["color"] != "negro" else (1, 1)
     w, fuerza = min(1.0, max(0.05, w * k[0])), min(1.0, max(0.0, fuerza * k[1]))
@@ -265,7 +290,7 @@ def _capa(capa: dict, L, zona, m: Momento, tamano: str, estrobos: bool):
         grupo = np.arange(L.n) // 3
         azar = np.random.default_rng(7).random((grupo[-1] + 1, 2))
         x = m.pulso / max(0.25, capa["pulsos"])
-        a = np.clip((np.sin(2 * np.pi * (x * (0.6 + 0.8 * azar[:, 0]) + azar[:, 1])) - 1 + 2 * w) / 0.6, 0, 1)[grupo] * zona * _mascara(L, capa["lados"])
+        a = np.clip((np.sin(2 * np.pi * (x * (0.6 + 0.8 * azar[:, 0]) + azar[:, 1])) - 1 + 2 * w) / 0.6, 0, 1)[grupo] * zona * _mascara(L, capa)
     else:
         c, circular, entra = _recorrido(capa, L, zona, (m.sentido < 0) != (capa["alterna"] and vez % 2 == 1))
         if capa["forma"] == "onda":
