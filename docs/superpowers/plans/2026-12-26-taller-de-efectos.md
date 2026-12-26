@@ -1,5 +1,7 @@
 # Taller de efectos: plan
 
+> **En pausa (26 dic):** Juan pidió replantear la app como software profesional. Ver `docs/superpowers/specs/2026-12-26-show-profesional-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Juan pidió empezar directo; se construye en esta sesión, sin agentes.
 
 **Goal:** quince efectos nuevos y una página para crear los propios con un sonido en repetición.

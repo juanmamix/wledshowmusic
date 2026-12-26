@@ -1,5 +1,7 @@
 # Taller de efectos: diseño
 
+> **En pausa (26 dic):** Juan pidió replantear la app como software profesional. Ver `docs/superpowers/specs/2026-12-26-show-profesional-design.md`.
+
 Aprobado por Juan el 26 de diciembre de 2026 ("apruebo el diseño, armá el plan y empezá"). Leer antes `DISENO.md`.
 
 ## Para qué
