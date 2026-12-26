@@ -12,6 +12,8 @@ from .score import VOCES, ScoreRenderer
 from .senales import Senales
 
 CLASES = {"bombo": "kicks", "redoble": "snares", "platillos": "hats", "agudo": "highs", "snare2": "snares2"}
+SE_VE_EN = {"bombo": "bajos", "redoble": "medios", "platillos": "aire", "agudo": "agudos", "snare2": "medios"}  # visible.BANDAS
+ATAQUE = (0.03, 0.09)  # segundos antes y después de un golpe donde se mira si pasa el corte
 CORTO = 3   # medios pulsos: menos que esto es un cambio que no se llega a ver
 FRASE = 32  # pulsos: 8 compases
 ENERGIA = {"calma": 0, "intro": 1, "final": 0, "estrofa": 2, "subida": 2, "coro": 3, "drop": 4}
@@ -24,7 +26,7 @@ class Musica:
         self.efectos = {**DE_FABRICA, **(cancion.get("efectos_propios") or {})}
         self.partitura = ScoreRenderer({**cancion, "partes": {}}, layout, strobes=strobes)  # golpes y sonidos, ya corregidos
         self.periodo, self.senales = self.partitura.period, Senales(cancion)
-        self.golpes = {n: self._ralear(self.partitura.hits[k], 0.16) for n, k in CLASES.items()}
+        self.golpes = {n: self._ralear(self._a_la_vista(n, self.partitura.hits[k]), 0.16) for n, k in CLASES.items()}
         self._ralos: dict[tuple, tuple] = {}
         self.tramos = self._estables()
         self._inicios = [a for a, _, _ in self.tramos]
@@ -32,6 +34,15 @@ class Musica:
         self.rasgos = self._rasgos()
 
     # ---------- golpes ----------
+    def _a_la_vista(self, nombre: str, golpes: list) -> list:
+        """Los que pasan el corte del espectrograma. Los puestos a mano quedan siempre."""
+        if not self.senales.corte:
+            return golpes
+        mano = [g[0] for g in ((self.song.get("golpes") or {}).get(CLASES[nombre]) or {}).get("agregados", [])]
+        ve, fps = self.senales.curvas[f"ve_{SE_VE_EN[nombre]}"], self.senales.fps
+        pasa = lambda t: ve[max(0, int((t - ATAQUE[0]) * fps)):int((t + ATAQUE[1]) * fps) + 1].any()
+        return [g for g in golpes if pasa(g[0]) or any(abs(g[0] - m) < 0.01 for m in mano)]
+
     @staticmethod
     def _ralear(golpes: list, minimo: float) -> list:
         """Deja al menos `minimo` segundos entre uno y otro: más seguidos se verían como un parpadeo."""

@@ -97,7 +97,7 @@ export async function proyecto(id, estado) {
     estado: '', fallo: false,
     async pedir() {
       if (!c.falta_ritmo || this.estado || this.fallo) return;
-      this.estado = 'Midiendo el ritmo'; panel.refrescar();
+      this.estado = 'Midiendo la canción'; panel.refrescar();
       try {
         await seguir(await api(`songs/${id}/ritmo`, {}), s => { this.estado = s; if (vivo) panel.refrescar(); });
         while (vivo && ed.sinGuardar) await new Promise(x => setTimeout(x, 100));

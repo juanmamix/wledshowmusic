@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import analysis, audio, paleta, ritmo, stems as separador
+from . import analysis, audio, paleta, ritmo, stems as separador, visible
 from .config import DEFAULT_CONFIG
 from .disco import escribir as _escribir, insistir as _insistir
 from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
@@ -258,8 +258,8 @@ class Proyectos:
             edicion["secciones"] = [{"start": s["start"], "type": s["type"]} for s in edicion["secciones"]]
         figuras = [{"para": "MOMENTO", "desde": n["desde"], "hasta": n["hasta"], **n["dibujo"]}
                    for n in edicion["notas"] if n["mostrar"] and n["dibujo"]]
-        medido = self._ritmo(datos)
-        return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "falta_ritmo": medido is None, "efectos_propios": self.propios.todos(), "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
+        medido, ve = self._ritmo(datos), self._visible(datos)
+        return {**analisis, "id": id, "ritmo": medido and medido["ritmo"], "visible": ve and ve["visible"], "falta_ritmo": medido is None or ve is None, "efectos_propios": self.propios.todos(), "otro": (d / OTRO).exists() and "otro" in datos, "title": datos["nombre"], "reparto": edicion["reparto_manual"] or datos["reparto"], "edicion": edicion,
                 "sections": self._secciones(datos, analisis), "figuras": figuras,
                 **{k: edicion[k] for k in ("compas", "medio_tiempo", "paleta", "partes", "golpes", "sonidos", "show", "partes_nuevo", "armado")}}
 
@@ -354,17 +354,35 @@ class Proyectos:
     def _ruta_ritmo(self, datos: dict) -> Path:
         return self.cache / f"{datos['huella']}-ritmo.json"
 
-    def _ritmo(self, datos: dict) -> dict | None:
-        """{"version", "bateria", "ritmo": lo medido o nada si no tiene un pulso parejo}; nada si falta medirlo."""
+    def _ruta_visible(self, datos: dict) -> Path:
+        return self.cache / f"{datos['huella']}-visible.json"
+
+    @staticmethod
+    def _medido(ruta: Path, version: int) -> dict | None:
         try:
-            x = json.loads(self._ruta_ritmo(datos).read_text(encoding="utf-8"))
-            return x if x["version"] == ritmo.VERSION else None
+            x = json.loads(ruta.read_text(encoding="utf-8"))
+            return x if x["version"] == version else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
+    def _visible(self, datos: dict) -> dict | None:
+        """{"version", "visible": qué pasa el corte del espectrograma, o nada en una mezcla larga}; nada si falta medirlo."""
+        return self._medido(self._ruta_visible(datos), visible.VERSION)
+
+    def _ritmo(self, datos: dict) -> dict | None:
+        """{"version", "bateria", "ritmo": lo medido o nada si no tiene un pulso parejo}; nada si falta medirlo."""
+        return self._medido(self._ruta_ritmo(datos), ritmo.VERSION)
+
     def medir_ritmo(self, id: str, progreso=lambda m: None) -> None:
-        """Tempo exacto y golpes sobre su lugar. Va a la caché: el análisis y lo editado no se tocan."""
+        """Lo que usa el show nuevo: tempo exacto, golpes sobre su lugar y qué se ve en el espectrograma. Va a la caché:
+        el análisis y lo editado no se tocan."""
         d, datos = self._uno(id)
+        if not self._visible(datos):
+            progreso("Midiendo qué se ve")
+            corta = datos["duracion"] <= ritmo.LARGA  # en una mezcla cada tema tiene su volumen: no hay un solo corte
+            ve = visible.medir(analysis.decode(str(d / datos["cancion"]), audio.ffmpeg_path(), visible.SR)) if corta else None
+            self.cache.mkdir(parents=True, exist_ok=True)
+            _escribir(self._ruta_visible(datos), {"version": visible.VERSION, "visible": ve})
         if self._ritmo(datos):
             return
         cancion, bateria, voz, medido = str(d / datos["cancion"]), None, None, None
@@ -413,7 +431,7 @@ class Proyectos:
             papelera.mkdir(exist_ok=True)
             _insistir(lambda: d.rename(self._libre(papelera, d.name)))
             if not any(x["huella"] == datos["huella"] for _, x in self._todos()):
-                for copia in (self._ruta_wav(datos), self._ruta_ritmo(datos), *separador.rutas(self.cache / datos["huella"]).values()):
+                for copia in (self._ruta_wav(datos), self._ruta_ritmo(datos), self._ruta_visible(datos), *separador.rutas(self.cache / datos["huella"]).values()):
                     try:
                         copia.unlink(missing_ok=True)  # se rehacen solas
                     except OSError:

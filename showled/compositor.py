@@ -16,11 +16,13 @@ from .efectos import TOPE_SUAVE, Momento, pintar
 from .render import WHITE
 from .salida import consumo
 from .musica import Musica
-from .score import PARTS
+from .score import PARTS, VOCES
 
 HACER_LUGAR, VUELVE = 0.8, 0.28  # cuánto baja lo de atrás en un golpe, y en cuántos segundos vuelve
 FRENTE = ("acento", "transicion")
 ABREN = ("0", "1", "9", "remate")  # las pistas que piden lugar: bombo, redoble, snare 2 y remates
+CORRE = 0.15  # segundos antes de un bombo en que el subgrave empieza a apagarse
+PISTAS_DE_GOLPES = {str(i) for i in documento.GOLPES.values()}
 MUESTRAS = 14  # cuadros por frase para nivelar, como mucho
 SUBE = (1.0, 1.0, 1.0, 0.9, 1.4)  # cuánto puede reforzar a la melodía el nivelado, por energía: más, y taparía a los golpes
 LLENO, COBERTURA = 0.4, 0.65  # desde cuánta luz cuenta como prendido, y cuánta pantalla puede estarlo
@@ -47,7 +49,7 @@ class Compositor:
         self._desde = {p["id"]: [b["desde"] for b in p["bloques"]] for p in self.pistas}
         self._abren = [p for p in self.pistas if not p["apagada"] and p["bloques"] and p["id"] in ABREN]
         self._frases = [f["desde"] for f in self.show["frases"]]
-        self.maestro = [1.0] * len(self._frases)
+        self.maestro, self._nivelando = [1.0] * len(self._frases), False
         if not nivelar:
             return
         clave = self._clave()
@@ -66,7 +68,8 @@ class Compositor:
         """Todo lo que cambia el nivelado: con los mismos golpes, sonidos, secciones, colores y tiras, da lo mismo."""
         s, r = self.song, self.partitura
         cosas = [s["duration"], [[x["start"], x["end"], x["type"]] for x in s["sections"]], s.get("paleta"), self.golpes, self.tramos,
-                 r.downbeat, r.period, s.get("figuras"), {**director.DE_ENTRADA, **(s.get("armado") or {})}, self.L.devices, self.strobes, self.gamma, float(np.sum(s["loud"])), float(np.sum(s["wobble"]))]
+                 r.downbeat, r.period, s.get("figuras"), {**director.DE_ENTRADA, **(s.get("armado") or {})}, self.L.devices, self.strobes, self.gamma, float(np.sum(s["loud"])), float(np.sum(s["wobble"])),
+                 [float(c.sum()) for n, c in self.senales.curvas.items() if n.startswith("ve_")]]
         return hashlib.sha1(json.dumps(cosas, default=float).encode()).hexdigest()
 
     def _colores(self) -> None:
@@ -82,7 +85,7 @@ class Compositor:
 
     def _nivelar(self) -> None:
         """Ajusta cada frase para que dé la luz que le pidió el director."""
-        limites, self.limites = self.limites, None  # el tope de una tira no tiene que cambiar a las otras
+        limites, self.limites, self._nivelando = self.limites, None, True  # el tope de una tira no tiene que cambiar a las otras
         frases = self.show["frases"]
         n = max(6, min(MUESTRAS, 1200 // max(1, len(frases))))
         for _ in range(3):
@@ -92,7 +95,7 @@ class Compositor:
                 t = np.linspace(f["desde"], f["hasta"], n + 2)[1:-1] + np.linspace(0, self.periodo, n)
                 luz = np.mean([self.render(float(x)).max(axis=1).mean() for x in t])
                 self.maestro[i] = float(np.clip(self.maestro[i] * f["luz"] / max(0.01, luz), 0.25, SUBE[f["energia"]]))
-        self.limites = limites
+        self.limites, self._nivelando = limites, False
 
     # ---------- estado en el tiempo ----------
     def activo(self, p: dict, t: float) -> dict | None:
@@ -114,24 +117,44 @@ class Compositor:
         return 1 - HACER_LUGAR * baja
 
     # ---------- dibujo ----------
+    def _a_la_vista(self, p: dict, t: float) -> float:
+        """Cuánto de la pista se muestra: solo lo que pasa el corte del espectrograma. Las raíces compensan la gamma, para
+        que la luz crezca parejo con lo que se ve. Los golpes ya vienen elegidos de Musica."""
+        s = self.senales
+        if not s.corte or p["id"] == "apagon" or p["id"] in PISTAS_DE_GOLPES:
+            return 1.0
+        if self._nivelando:  # como si se viera todo: lo que apaga el corte no se compensa con más luz
+            return 0.0 if p["id"] in ("velas", "sub") else 1.0
+        if p["id"] == "velas":
+            return s.valor("calma", t)
+        if p["id"] == "sub":  # se corre un instante antes de cada bombo, para que el golpe se lea
+            return s.valor("ve_sub", t, 0.02, 0.08) ** 0.5 * min(1.0, self.musica.golpe("bombo", t)[1] / CORRE) * self.lugar(t)
+        if p["papel"] == "protagonista":
+            if any(c["parte"] in VOCES and c["desde"] <= t < c["hasta"] for c in self.song.get("sonidos") or []):
+                return 1.0  # lo puesto a mano se ve siempre
+            return s.valor("ve_medios", t, 0.02, 0.08) ** 0.5
+        if p["papel"] == "fondo":
+            return s.valor("ve_todo", t, 0.05, 0.3) * (1 - s.valor("calma", t))
+        return s.valor("ve_todo", t, 0.05, 0.2) ** 0.5
+
     def _pista(self, p: dict, t: float, b: int, pulso: float, frase: int):
-        """(opacidad, color) de la pista en t, o nada."""
+        """(opacidad, color) de la pista en t, o nada. Sin contar todavía cuánto queda a la vista."""
         x = self.activo(p, t)
         efecto = x and self.musica.efectos.get(x["efecto"])
         if not efecto or not x["fuerza"]:
             return None
-        hecho = self.bloque(x, efecto["receta"], t, b, pulso)
+        hecho = self.bloque(x, efecto["receta"], t, b, pulso, "ve_sub" if p["id"] == "sub" else "wub")
         if not hecho:
             return None
-        maestro = self.maestro[frase]
+        maestro = self.maestro[frase] if p["id"] != "velas" else 1.0
         k = {"protagonista": maestro, "fondo": min(1.0, maestro), "base": min(1.0, maestro ** 0.5)}.get(p["papel"], maestro if x["efecto"] == "carga" else 1.0)
         if x["efecto"] == "estallido" and not self.strobes:
             k *= 0.6  # la entrada al drop se nota, pero no es un destello
         return (np.clip(hecho[0] * k, 0, 1) if x["efecto"] != "apagon" else hecho[2]), hecho[1]
 
-    def bloque(self, x: dict, receta: dict, t: float, b: int, pulso: float):
+    def bloque(self, x: dict, receta: dict, t: float, b: int, pulso: float, con: str = "wub"):
         """(opacidad con su fuerza, color, opacidad de la receta) de un bloque que está sonando, o nada."""
-        k, golpe, n, con, sube, baja = x["fuerza"], False, 0, "wub", 0.02, 0.12
+        k, golpe, n, sube, baja = x["fuerza"], False, 0, 0.02, 0.12
         env = self.senales.valor(con, t, sube, baja)
         desde, falta, largo = t - x["desde"], x["hasta"] - t, x["hasta"] - x["desde"]
         if "golpe" in x["cuando"]:
@@ -167,7 +190,7 @@ class Compositor:
         if 0 <= t < self.song["duration"]:
             p = next(p for p in self.pistas if p["id"] == str(parte))
             if hecho := self._pista(p, t, *self._donde(t)):
-                C = hecho[1] * hecho[0][:, None]
+                C = hecho[1] * hecho[0][:, None] * self._a_la_vista(p, t)
         return np.clip(C, 0, 1)
 
     def render(self, t: float) -> np.ndarray:
@@ -181,15 +204,16 @@ class Compositor:
         donde, lugar = self._donde(t), self.lugar(t)
         adelante, tapa = np.zeros((L.n, 3)), np.zeros(L.n)  # lo de adelante ya multiplicado, y cuánto tapa
         for p in self.pistas:
-            hecho = None if p["apagada"] else self._pista(p, t, *donde)
+            ve = 0.0 if p["apagada"] else self._a_la_vista(p, t)
+            hecho = self._pista(p, t, *donde) if ve > 0.002 else None
             if not hecho:
                 continue
-            a, rgb = hecho
+            a, rgb = hecho[0] * ve, hecho[1]
             if p["papel"] in FRENTE:
                 adelante = adelante * (1 - a[:, None]) + rgb * a[:, None]
                 tapa = 1 - (1 - tapa) * (1 - a)
             else:
-                a = a * lugar if p["papel"] != "base" else a
+                a = a * lugar if p["papel"] != "base" and p["id"] != "velas" else a  # las velas no saltan con nada
                 C = C * (1 - a[:, None]) + rgb * a[:, None]
         s = self.song["sections"][self.partitura.section_at(t)]
         if s["type"] == "final":
