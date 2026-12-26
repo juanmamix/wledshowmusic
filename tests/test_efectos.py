@@ -94,6 +94,9 @@ class Tiempo(unittest.TestCase):
         self.assertEqual(alfa("martillazo", momento(desde=9, falta=4 * T)).max(), 0, "todavía no empezó a caer")
         self.assertGreater(alfa("martillazo", momento(desde=0.02, falta=9))[tv & (CAPA.v == 0)].max(), 0.5, "salpica abajo")
 
+    def test_el_apagon_apaga_todo(self):
+        self.assertEqual(alfa("apagon", momento(golpe=False, largo=0.2), tamano="suave").min(), 1)
+
     def test_sigue_al_sonido(self):
         for id in ("respiracion", "boca", "mordida"):
             chico, grande = (alfa(id, momento(golpe=False, env=e)).sum() for e in (0.1, 0.9))
