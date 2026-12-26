@@ -10,6 +10,7 @@ from showled.compositor import Compositor
 from showled.config import DEFAULT_CONFIG
 from showled.layout import Layout
 from showled.musica import Musica
+from showled.score import ScoreRenderer
 
 CAPA = Layout(DEFAULT_CONFIG["devices"])
 MEZCLA, PISTAS, _ = tema.build()
@@ -66,6 +67,84 @@ class Ritmo(unittest.TestCase):
             y[int(t * ritmo.SR):int(t * ritmo.SR) + 2000] += rng.standard_normal(2000) * np.exp(-np.arange(2000) / 500)
         for x in (y, np.zeros(60 * ritmo.SR), np.zeros(100), np.zeros(0)):
             self.assertIsNone(ritmo.analizar(x))
+
+
+class Separados(unittest.TestCase):
+    """Con la batería y la voz aparte: el patrón de Gunslinger, K . v . S . v ., con bombo extra cada dos compases."""
+    @classmethod
+    def setUpClass(cls):
+        cls.s, cls.n = 15 / 165, 48
+        bat = 0.5 * bateria(165, cls.n, {"bombo": [0], "redoble": [8], "plato": [2, 6, 10, 14]}, corrido=0.2)
+        extra = 0.5 * bateria(165, cls.n, {"bombo": [4]}, corrido=0.2)
+        for c in range(0, cls.n, 2):
+            a = int((0.2 + c * 16 * cls.s) * ritmo.SR)
+            extra[a:a + int(16 * cls.s * ritmo.SR)] = 0
+        # el chasquido de todo bombo: es lo que antes se tomaba por un redoblante
+        clic = 0.12 * bateria(165, cls.n, {"redoble": [0]}, corrido=0.2)
+        cls.bat, cls.voz = bat + extra + clic, np.zeros(len(bat))
+        x = np.arange(int(0.12 * ritmo.SR)) / ritmo.SR
+        for c in range(cls.n):
+            for k in (4, 12):
+                a = int((0.2 + (c * 16 + k) * cls.s) * ritmo.SR)
+                cls.voz[a:a + len(x)] += np.sin(2 * np.pi * 600 * x) * np.exp(-x / 0.05)
+                cls.bat[a:a + 1500] += 0.12 * np.random.default_rng(k).standard_normal(1500) * np.exp(-np.arange(1500) / 300)
+        cls.r = ritmo.analizar(cls.bat + cls.voz, cls.bat, cls.voz)
+
+    def lugares(self, k, r=None):
+        """{semicorchea de dos compases: en qué parte de las vueltas está}"""
+        d = [round((t - 0.2) / self.s) % 32 for t, _ in (r or self.r)[k]]
+        return {p: d.count(p) / (self.n / 2) for p in set(d)}
+
+    def test_cada_golpe_es_lo_que_es(self):
+        self.assertEqual(self.r["tempo"], 165)
+        for k, van in (("kicks", {0, 16, 20}), ("snares", {8, 24}), ("snares2", {4, 12, 20, 28})):
+            hay = self.lugares(k)
+            self.assertEqual({p for p, x in hay.items() if x > 0.1}, van, (k, hay))
+            self.assertGreater(min(hay[p] for p in van), 0.9, (k, hay))
+
+    def test_sin_la_voz_no_hay_snare_2(self):
+        r = ritmo.analizar(self.bat, self.bat)
+        self.assertEqual(r["snares2"], [])
+
+    def test_una_voz_que_no_sigue_el_ritmo_no_es_un_golpe(self):
+        rng, voz = np.random.default_rng(5), np.zeros(len(self.bat))
+        x = np.arange(int(0.12 * ritmo.SR)) / ritmo.SR
+        for t in np.sort(rng.random(40)) * (len(voz) / ritmo.SR - 1):
+            a = int(t * ritmo.SR)
+            voz[a:a + len(x)] += np.sin(2 * np.pi * 600 * x) * np.exp(-x / 0.05)
+        self.assertLess(len(ritmo.analizar(self.bat + voz, self.bat, voz)["snares2"]), 5)
+
+    def test_un_tema_con_una_parte_mas_baja_no_pierde_el_bombo(self):
+        medio = len(self.bat) // 2
+        baja = np.r_[self.bat[:medio], self.bat[medio:] * 0.3]
+        k = np.array([t for t, _ in ritmo.analizar(baja, baja)["kicks"]])
+        self.assertGreater((k > medio / ritmo.SR + 7).sum(), 0.9 * sum(t > medio / ritmo.SR + 7 for t, _ in self.r["kicks"]))
+
+
+class Snare2(unittest.TestCase):
+    CON = {**CANCION, "ritmo": {**R, "snares2": [[t + 0.4, 1.0] for t, _ in R["snares"]]}}
+
+    def test_tiene_su_luz_en_el_show_nuevo(self):
+        for estilo in ("concierto", "fluido", "minimo", "fiesta"):
+            armado = {"armado": {"estilo": estilo, "semilla": 1, "energia": "normal"}}
+            c = Compositor({**self.CON, **armado}, CAPA)
+            solo = Compositor({**self.CON, **armado, "partes_nuevo": {"9": {"encendida": False}}}, CAPA)
+            t = next(t for t, _ in c.golpes["snare2"] if 60 < t < 75)
+            self.assertGreater(max(np.abs(c.render(x) - solo.render(x)).max() for x in np.arange(t, t + 0.2, 0.02)), 0.2, estilo)
+
+    def test_se_corrige_a_mano(self):
+        t = self.CON["ritmo"]["snares2"][5][0]
+        m = Musica({**self.CON, "golpes": {"snares2": {"agregados": [[50.0, 1]], "borrados": [t]}}}, CAPA)
+        k = [h[0] for h in m.partitura.hits["snares2"]]
+        self.assertIn(50.0, k)
+        self.assertNotIn(t, k)
+
+    def test_el_clasico_no_cambia(self):
+        mano = {"golpes": {"snares2": {"agregados": [[60.1, 1]], "borrados": [3.0]}}}
+        a, b = ScoreRenderer(CANCION, CAPA), ScoreRenderer({**self.CON, **mano}, CAPA)
+        self.assertEqual((b.hits["snares2"], b.perdidas), ([], {}))
+        for t in np.arange(55, 65, 0.1):
+            np.testing.assert_array_equal(a.render(t), b.render(t))
 
 
 class Aplicar(unittest.TestCase):

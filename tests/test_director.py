@@ -44,11 +44,11 @@ class Identidad(unittest.TestCase):
     def test_un_efecto_por_sonido_en_todo_el_tema(self):
         for estilo in director.ESTILOS:
             s = armar(estilo)
-            usados = [{b["efecto"] for b in bloques(s, str(i))} for i in range(9) if bloques(s, str(i))]
+            usados = [{b["efecto"] for b in bloques(s, str(i))} for i in range(10) if bloques(s, str(i))]
             self.assertTrue(all(len(u) == 1 for u in usados), estilo)
             voces = [next(iter({b["efecto"] for b in bloques(s, str(i))})) for i in (3, 4, 5, 6, 8)]
             self.assertEqual(len(set(voces)), 5, estilo)
-            colores = [{b["color"] for b in bloques(s, str(i))} for i in range(9) if bloques(s, str(i))]
+            colores = [{b["color"] for b in bloques(s, str(i))} for i in range(10) if bloques(s, str(i))]
             self.assertTrue(all(len(c) == 1 for c in colores))
 
     def test_lo_elegido_a_mano_manda(self):

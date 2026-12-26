@@ -1,9 +1,10 @@
 // Taller de efectos: elegir uno, copiarlo y cambiarlo mirando las luces mientras un sonido de una canción se repite.
 import { api, canal } from './conexion.js';
+import { CLASES } from './correcciones.js';
 import { desempacar, empacar } from './dibujo.js';
 import { Edicion } from './edicion.js';
 import { Escenario } from './lienzo.js';
-import { nombreParte } from './linea.js';
+import { nombreParte, orden } from './linea.js';
 import { reproductor as r } from './reproductor.js';
 import { avisar, h } from './util.js';
 
@@ -32,7 +33,7 @@ export async function taller(id, estado) {
   let lista = cat.lista, actual = lista[id] ? id : null, ed = null, capa = 0, prueba = null, vivo = true, pintando = false, abierto = null, borrando = false;
   const lienzo = h('canvas', { role: 'img', 'aria-label': 'Vista previa del efecto en las pantallas' }), escenario = new Escenario(lienzo);
   const propio = () => !!lista[actual]?.propio, efecto = () => ed ? ed.e : lista[actual];
-  const golpe = () => con.parte !== null && (con.parte < 3 || con.parte === 7);
+  const golpe = () => con.parte in CLASES;
   const cancion = () => songs.find(s => s.id === con.song);
   const sonido = i => { const p = prueba?.sonidos.find(x => x.parte === i); return p ? nombreParte(p) : 'un sonido'; };
 
@@ -238,12 +239,12 @@ export async function taller(id, estado) {
   const bTiras = h('button', { onclick: () => { r.poner({ tiras: !r.tiras }); pintar(); } });
   bPedazo.hidden = bOye.hidden = true; // hasta saber qué hay
   function pintarPrueba() {
-    sSonido.replaceChildren(...opciones([...prueba.sonidos.filter(p => p.usada || p.parte === con.parte).map(p => [p.parte, nombreParte(p)]), ['', 'Una sola vez, antes del drop']]));
+    sSonido.replaceChildren(...opciones([...orden(prueba.sonidos, con.parte).map(i => [i, nombreParte(prueba.sonidos[i])]), ['', 'Una sola vez, antes del drop']]));
     sSonido.value = con.parte === null ? '' : String(con.parte);
     sDonde.value = prueba.donde; sTamano.value = prueba.tamano;
     bPedazo.hidden = prueba.lugares < 2; bPedazo.textContent = `Otro momento (${prueba.lugar + 1} de ${prueba.lugares})`;
     const pista = pistaDe(con.parte);
-    bOye.hidden = !pista || !prueba.pistas_audio.includes(pista); bOye.textContent = pista === 'bateria' ? 'Solo la batería' : 'Sin la batería'; bOye.setAttribute('aria-pressed', String(oyeSolo));
+    bOye.hidden = !pista || !prueba.pistas_audio.includes(pista); bOye.textContent = { bateria: 'Solo la batería', voz: 'Solo la voz' }[pista] || 'Sin la batería'; bOye.setAttribute('aria-pressed', String(oyeSolo));
   }
   function pintar() {
     play.textContent = r.sonando ? 'Pausa' : 'Reproducir'; play.disabled = !con.song;

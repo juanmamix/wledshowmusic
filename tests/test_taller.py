@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from apoyo import analisis
@@ -15,6 +16,7 @@ from showled.compositor import Compositor
 from showled.efectos import DE_FABRICA, NUMEROS, PIEZAS, limpiar_receta, pintar
 from showled.motor import TALLER
 from showled.propios import Propios
+from showled.score import PARTS
 from showled.prueba import Prueba, pedazos
 
 RECETA = {"capas": [{"forma": "horizontal", "mov": "crece", "ancho": 0.6, "apaga": True}]}
@@ -48,6 +50,18 @@ class Carpeta(unittest.TestCase):
         for nombre, grupo, receta in ((" ", "golpes", RECETA), (None, "golpes", RECETA), ("x", "otros", RECETA), ("x", "golpes", {"capas": []}), ("x", "golpes", None)):
             with self.assertRaises(ValueError):
                 self.p.guardar(None, nombre, grupo, receta)
+
+    def test_espera_si_windows_tiene_tomado_el_archivo(self):
+        a, veces, de_veras = self.p.guardar(None, "x", "golpes", RECETA), [], Path.replace
+
+        def tomado(ruta, destino):
+            veces.append(1)
+            if len(veces) < 3:
+                raise PermissionError
+            return de_veras(ruta, destino)
+        with mock.patch.object(Path, "replace", tomado):
+            self.p.guardar(a, "y", "golpes", RECETA)
+        self.assertEqual((self.p.todos()[a]["nombre"], len(veces)), ("y", 3))
 
     def test_un_archivo_roto_no_arrastra_a_los_demas(self):
         a = self.p.guardar(None, "Bueno", "golpes", RECETA)
@@ -137,7 +151,7 @@ class Servidor(test_servidor.Servidor):
         pedido = {"clave": "abc-1", "song": id, "parte": 0, "receta": RECETA}
         r = await self.pedir("POST", "/api/prueba", json=pedido)
         self.assertLess(r["desde"], r["hasta"])
-        self.assertEqual(len(r["sonidos"]), 9)
+        self.assertEqual(len(r["sonidos"]), len(PARTS))
         self.assertIsInstance(motor.dibujo(TALLER + "abc-1"), Prueba)
         await self.pedir("POST", f"/api/efectos/{nuevo}/usar", json={"song": id, "parte": 0, "donde": "las dos", "tamano": "fuerte"})
         c = await self.pedir("GET", f"/api/songs/{id}")

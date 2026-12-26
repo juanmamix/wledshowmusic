@@ -20,7 +20,7 @@ from .score import PARTS
 
 HACER_LUGAR, VUELVE = 0.8, 0.28  # cuánto baja lo de atrás en un golpe, y en cuántos segundos vuelve
 FRENTE = ("acento", "transicion")
-ABREN = ("0", "1", "remate")  # las pistas que piden lugar: bombo, redoble y remates
+ABREN = ("0", "1", "9", "remate")  # las pistas que piden lugar: bombo, redoble, snare 2 y remates
 MUESTRAS = 14  # cuadros por frase para nivelar, como mucho
 SUBE = (1.0, 1.0, 1.0, 0.9, 1.4)  # cuánto puede reforzar a la melodía el nivelado, por energía: más, y taparía a los golpes
 LLENO, COBERTURA = 0.4, 0.65  # desde cuánta luz cuenta como prendido, y cuánta pantalla puede estarlo

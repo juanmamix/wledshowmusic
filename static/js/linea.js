@@ -9,7 +9,7 @@ export const nombreParte = p => p.nombre[0] + p.nombre.slice(1).toLowerCase().re
 
 const ALTO_FILA = 24;
 /** Las filas que se muestran, de arriba a abajo: el sonido E va con los otros y el agudo al final. */
-export const orden = (pistas, ...tambien) => [0, 1, 2, 3, 4, 5, 6, 8, 7].filter(i => pistas[i]?.usada || tambien.includes(i));
+export const orden = (pistas, ...tambien) => [0, 1, 9, 2, 3, 4, 5, 6, 8, 7].filter(i => pistas[i]?.usada || tambien.includes(i));
 
 export class Linea {
   /** a: {saltar(t), elegir(que), secciones() -> [{start,end,type}], notas(), moverBorde(i, t), moverNota(id, desde, hasta), crearNota(desde, hasta), elegido(),

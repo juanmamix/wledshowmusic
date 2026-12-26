@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .disco import escribir, insistir
 from .efectos import GRUPOS, limpiar_receta
 
 VERSION = 1
@@ -59,9 +60,7 @@ class Propios:
             else:
                 raise FileNotFoundError("Ese efecto ya no está.")
             self.carpeta.mkdir(parents=True, exist_ok=True)
-            tmp = self.carpeta / f"{id}.tmp"
-            tmp.write_text(json.dumps({"version": VERSION, **limpio, "creado": creado}, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(self.carpeta / f"{id}.json")
+            escribir(self.carpeta / f"{id}.json", {"version": VERSION, **limpio, "creado": creado})
         return id
 
     def borrar(self, id: str) -> None:
@@ -71,4 +70,4 @@ class Propios:
                 raise FileNotFoundError("Ese efecto ya no está.")
             papelera = self.carpeta / ".papelera"
             papelera.mkdir(exist_ok=True)
-            (self.carpeta / f"{id}.json").replace(papelera / f"{id}.json")
+            insistir(lambda: (self.carpeta / f"{id}.json").replace(papelera / f"{id}.json"))

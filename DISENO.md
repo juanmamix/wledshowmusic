@@ -31,6 +31,8 @@ geometría de perímetro en dos pantallas, edición de secciones y luces de la P
    - **Nuevo:** `ritmo.py` mide la grilla exacta y los golpes (una vez, a la caché), `musica.py` junta lo que se sabe del tema, `director.py`
      arma el show según un estilo (`showled/estilos/*.json`) y una semilla, `show.py` valida pistas y bloques, `efectos.py` dibuja cada receta, `compositor.py` las mezcla por capas,
      `senales.py` da las curvas que las mueven y `salida.py` calcula corriente y luz en la pared. Usa `ScoreRenderer` solo para saber qué suena.
+   - **Efectos propios:** `propios.py` los guarda de a uno en `proyectos/.efectos/`; `Musica.efectos` es el catálogo (fábrica + propios). Si falta uno, vuelve
+     el automático. `prueba.py` dibuja una receta suelta sobre un sonido para el taller (`static/js/taller.js`); en el motor es el dibujo `taller:<clave>`.
 4. **Salida** (`motor.py`, `wled.py`): un hilo propio manda DDP por UDP 4048 a 40 cuadros/s, con un retardo por tira.
 5. **Sincronía** (`server.py`, `static/js/`): el navegador manda la posición por WebSocket.
 6. **Sonidos** (`sonidos.py`): agrupa por timbre cada medio pulso de la mezcla; cambiar cuesta y los compases parecidos deciden juntos.

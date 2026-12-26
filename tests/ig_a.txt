@@ -1,0 +1,1 @@
+C:\Users\juanm\AppData\Local\Programs\Python\Python312\python.exe: can't open file 'C:\\Users\\juanm\\AppData\\Local\\Temp\\claude\\s\\643053279561\\scratchpad\\taller\\tests\\iguales.py': [Errno 2] No such file or directory

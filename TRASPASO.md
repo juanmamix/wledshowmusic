@@ -23,9 +23,11 @@ Leer primero este archivo, después `docs/superpowers/specs/2026-12-26-show-prof
 
 - **Show 3, etapa 2: hecha** (plan `docs/superpowers/plans/2026-12-26-etapa-2-director.md`). Cuatro estilos, energía y "Otra versión"; ritmo exacto
   (OVER YOU va a 150, no a 100) y la batería primero. Probado en Chrome con tiras simuladas, **no en las tiras reales**.
+- **Show 3, etapa 3: hecha** (plan `docs/superpowers/plans/2026-12-26-etapa-3-taller.md`). Página "Efectos": copiar, crear, dibujar dónde prende,
+  "Que lo mueva" y usar en cualquier canción. Falta que Juan la pruebe con las tiras.
 
 ## Próximo paso
-Show 3, **etapa 3: el taller** (crear y editar efectos propios). Antes, que Juan vea las etapas 1 y 2 en las tiras: si los golpes caen a tiempo, si la
+Show 3, **etapa 4: la línea de tiempo** (mover, copiar y trabar bloques). Antes, que Juan vea las etapas 1 a 3 en las tiras: si los golpes caen a tiempo, si la
 vista de la pared coincide y qué efectos se notan. El análisis de canciones quedó para el 27 de diciembre o después.
 
 1. **Recordarle a Juan** que señale en qué parte de Gunslinger pasa esto, y no corregirlo antes de hablarlo:

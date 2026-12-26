@@ -70,7 +70,7 @@ class Servidor(unittest.IsolatedAsyncioTestCase):
         e = await self.pedir("GET", "/api/state")
         self.assertEqual(e["songs"][0]["title"], "Mi tema")
         c = await self.pedir("GET", f"/api/songs/{self.id}")
-        self.assertEqual(len(c["pistas"]), 9)
+        self.assertEqual([p["usada"] for p in c["pistas"] if p["nombre"] == "SNARE 2"], [False])  # el clásico no lo tiene
         self.assertEqual(c["pistas"][0]["nombre"], "BOMBO")
         self.assertTrue(c["pistas"][2]["golpes"])
         self.assertTrue(any(p.get("tramos") for p in c["pistas"][3:7]))

@@ -13,7 +13,7 @@ from .proyectos import Proyectos
 from .score import PARTS, ScoreRenderer
 
 ROOT = Path(__file__).resolve().parent.parent
-NOMBRES = {"kicks": "bombo", "snares": "redoble", "hats": "platillos", "highs": "agudo"}
+NOMBRES = {"kicks": "bombo", "snares": "redoble", "hats": "platillos", "highs": "agudo", "snares2": "snare 2"}
 
 
 def _hora(t: float) -> str:

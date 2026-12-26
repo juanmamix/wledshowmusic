@@ -34,7 +34,8 @@ def pistas(dibujo) -> list[dict]:
     zona = lambda p: next(k for k, z in dibujo.zonas.items() if z is p["zona"])
     r = getattr(dibujo, "partitura", dibujo)  # de dónde salen los golpes y los sonidos
     out = [{"nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "encendida": p["encendida"],
-            **{k: p[k] for k in ("figura", "efecto", "tamano") if k in p}, "donde": zona(p), "intensidad": p["intensidad"], "pista": "bateria" if i < 3 else "musica", "usada": True}
+            **{k: p[k] for k in ("figura", "efecto", "tamano") if k in p}, "donde": zona(p), "intensidad": p["intensidad"], "pista": "bateria" if i < 3 else "voz" if GOLPES.get(i) == "snares2" else "musica",
+            "usada": GOLPES.get(i) != "snares2" or "snares2" in r.song}
            for i, p in enumerate(dibujo.partes)]
     for i, clase in GOLPES.items():
         out[i]["perdidas"] = r.perdidas.get(clase, 0)

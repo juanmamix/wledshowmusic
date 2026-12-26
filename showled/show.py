@@ -9,7 +9,7 @@ from .render import TYPES
 from .score import DONDE, PARTS, VOCES
 
 PAPELES = ("fondo", "base", "protagonista", "acento", "transicion")  # de atrás hacia adelante
-GOLPES = {"bombo": 0, "redoble": 1, "platillos": 2, "agudo": 7}
+GOLPES = {"bombo": 0, "redoble": 1, "platillos": 2, "agudo": 7, "snare2": 9}
 COLORES = ("principal", "segundo", "blanco", *(f"parte:{i}" for i in range(len(PARTS))))
 
 

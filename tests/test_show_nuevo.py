@@ -53,7 +53,7 @@ class Edicion(unittest.TestCase):
         self.assertEqual(limpiar(json.loads(json.dumps(x)), 100), x)
 
     def test_rechaza(self):
-        for mal in ({"show": "x"}, {"partes_nuevo": {"9": {}}}, {"partes_nuevo": {"0": {"tamano": "x"}}}, {"partes_nuevo": {"0": {"efecto": "../x"}}},
+        for mal in ({"show": "x"}, {"partes_nuevo": {"10": {}}}, {"partes_nuevo": {"0": {"tamano": "x"}}}, {"partes_nuevo": {"0": {"efecto": "../x"}}},
                     {"partes_nuevo": []}, {"partes_nuevo": {"0": {"donde": "techo"}}}, {"partes_nuevo": {"0": {"encendida": "si"}}}):
             with self.assertRaises(ValueError, msg=mal):
                 limpiar(mal, 100)

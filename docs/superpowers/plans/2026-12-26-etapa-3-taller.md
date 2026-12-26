@@ -23,8 +23,14 @@ suelta sobre un sonido de una canción; el motor la trata como un dibujo más (`
 5. Cambiar un efecto usado en una canción abierta en otra pestaña.
 
 ## Tareas
-- [ ] **1. `propios.py` y catálogo.** `Propios(carpeta)`: `todos()`, `guardar(id|None, nombre, grupo, receta) -> id`, `borrar(id)`. `Proyectos.usos()`.
-- [ ] **2. `prueba.py` y motor.** `Prueba(compositor, receta, ...)`: `render(t)`, `medir() -> {contraste, destellos}`; `Motor.probar(...)`.
-- [ ] **3. API.** `GET/POST /api/efectos`, `POST /api/efectos/{id}`, `.../borrar`, `POST /api/prueba`.
-- [ ] **4. Página "Efectos".** Lista, vista previa con el sonido en repetición, capas, "Que lo mueva", deshacer, "Usarlo en".
-- [ ] **5. Cierre.** Suite, Chrome con copias, documentos.
+- [x] **1. `propios.py` y catálogo.** `Propios(carpeta)`: `todos()`, `guardar(id|None, nombre, grupo, receta) -> id`, `borrar(id)`. `Proyectos.usos()`.
+- [x] **2. `prueba.py` y motor.** `Prueba(compositor, receta, ...)`: `render(t)`, `medir() -> {contraste, destellos}`; `Motor.probar(...)`.
+- [x] **3. API.** `GET/POST /api/efectos`, `POST /api/efectos/{id}`, `.../borrar`, `POST /api/prueba`.
+- [x] **4. Página "Efectos".** Lista, vista previa con el sonido en repetición, capas, "Que lo mueva", deshacer, "Usarlo en".
+- [x] **5. Cierre.** Suite, Chrome con copias, documentos.
+
+## Decisiones
+- Lo que se cambia se guarda solo, como en las canciones, con Deshacer. El aviso de qué canciones lo usan está siempre a la vista.
+- "Donde yo dibuje" entró en esta etapa: es la forma simple de armar figuras que pidió Juan.
+- El sonido sale de canciones ya cargadas; no hay carga de archivos sueltos.
+- "Usar en" copia también el lugar y el tamaño con que se probó. No cambia el show Clásico a Nuevo: avisa.

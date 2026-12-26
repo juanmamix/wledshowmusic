@@ -12,6 +12,9 @@ Doble clic en **Show de luces**, en el escritorio. Tarda unos segundos y abre la
 - **Estilo (show nuevo):** Concierto, Fluido, Mínimo o Fiesta, con energía suave, normal o fuerte. "Otra versión" reparte otros efectos;
   Ctrl+Z vuelve a la de antes, y lo que elegiste a mano se queda. Manda la batería: las melodías acompañan.
   La primera vez que abrís una canción con el show nuevo, mide el ritmo: separa la batería y tarda unos 10 segundos.
+- **Efectos (el taller):** botón "Efectos" arriba a la derecha, o "Taller" al lado del efecto de un sonido. Elegís una canción y un sonido, y se
+  repite ese pedazo mientras cambiás el efecto. Los que trae la app se copian; los tuyos se guardan solos y sirven en todas las canciones.
+  Podés dibujar dónde prende y, con el botón ≈, hacer que la música mueva el ancho o la fuerza. "Usar en…" se lo pone a ese sonido.
 - **Como en la pared:** debajo de las pantallas. Muestra la luz ya mezclada en vez de cada LED. La distancia de las tiras a la
   pared se ajusta en "Tiras y retardo".
 - **Solo:** en el panel de un sonido, "Solo" muestra únicamente sus luces y te deja oír solo ese sonido. En "Se oye" podés

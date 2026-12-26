@@ -20,6 +20,7 @@ import numpy as np
 
 from . import analysis, audio, paleta, ritmo, stems as separador
 from .config import DEFAULT_CONFIG
+from .disco import escribir as _escribir, insistir as _insistir
 from .edicion import CAMPOS, VACIA, armar_secciones, limpiar
 from .layout import Layout
 from .render import TYPES
@@ -72,23 +73,6 @@ def huella(archivo: Path) -> str:
         for bloque in iter(lambda: f.read(1 << 20), b""):
             h.update(bloque)
     return h.hexdigest()
-
-
-def _escribir(ruta: Path, datos: dict) -> None:
-    tmp = ruta.with_suffix(".tmp")
-    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
-    _insistir(lambda: tmp.replace(ruta))
-
-
-def _insistir(accion):
-    """Windows puede tener un archivo tomado un instante (antivirus, explorador)."""
-    for espera in (0.05, 0.1, 0.2, 0.4, 0.8, None):
-        try:
-            return accion()
-        except PermissionError:
-            if espera is None:
-                raise ValueError("Windows tiene abierta esa carpeta. Cerrala y probá de nuevo.") from None
-            time.sleep(espera)
 
 
 def _mismo_uno(antes: dict, nuevo: dict) -> int:
@@ -383,16 +367,17 @@ class Proyectos:
         d, datos = self._uno(id)
         if self._ritmo(datos):
             return
-        cancion, bateria, medido = str(d / datos["cancion"]), None, None
+        cancion, bateria, voz, medido = str(d / datos["cancion"]), None, None, None
         if datos["duracion"] <= ritmo.LARGA:
             y = analysis.decode(cancion, audio.ffmpeg_path())
-            guardada = separador.rutas(self.cache / datos["huella"])["bateria"]
-            if guardada.exists():
-                bateria = analysis.decode(str(guardada), audio.ffmpeg_path())
+            guardadas = separador.rutas(self.cache / datos["huella"])
+            if guardadas["bateria"].exists():
+                bateria, voz = (analysis.decode(str(guardadas[k]), audio.ffmpeg_path()) if guardadas[k].exists() else None for k in ("bateria", "voz"))
             elif separador.available():
-                bateria = separador.separate(cancion, audio.ffmpeg_path(), progreso)["drums"]
+                pistas = separador.separate(cancion, audio.ffmpeg_path(), progreso)
+                bateria, voz = pistas["drums"], pistas["vocals"]
             progreso("Midiendo el ritmo")
-            medido = ritmo.analizar(y, bateria)
+            medido = ritmo.analizar(y, bateria, voz)
         self.cache.mkdir(parents=True, exist_ok=True)
         _escribir(self._ruta_ritmo(datos), {"version": ritmo.VERSION, "bateria": bateria is not None, "ritmo": medido})
 

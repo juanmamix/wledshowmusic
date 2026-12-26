@@ -23,18 +23,19 @@ PARTS = [
     ("SONIDO D", "monitor gira", (0.05, 0.20, 1.00)),
     ("AGUDO", "barrido", (1.00, 0.20, 0.60)),
     ("SONIDO E", "TV barrido", (0.00, 0.60, 1.00)),
+    ("SNARE 2", "salta", (0.00, 1.00, 0.60)),  # solo en el show nuevo: sale de ritmo.py
 ]
 FIGURAS = {
     "base": "Desde abajo", "todo": "Pantalla entera", "puntos": "Puntos que saltan", "barras": "Barras que suben",
     "cierre": "Esquinas al centro", "giro": "Dos puntos que giran", "barrido": "Barrido",
 }
 DIBUJO = "dibujo"  # la figura dibujada a mano; si todavía no hay dibujo, queda la de fábrica
-GOLPES = {0: "kicks", 1: "snares", 2: "hats", 7: "highs"}
+GOLPES = {0: "kicks", 1: "snares", 2: "hats", 7: "highs", 9: "snares2"}
 VOCES = (3, 4, 5, 6, 8)  # sonidos A a E
 DONDE = {"tv": "TV", "monitor": "Monitor", "las dos": "Las dos"}
 # (figura, dónde) de cada parte si no se edita, en el orden de PARTS
 DE_FABRICA = [("base", "tv"), ("todo", "monitor"), ("puntos", "monitor"), ("barras", "tv"), ("barras", "monitor"),
-              ("cierre", "tv"), ("giro", "monitor"), ("barrido", "las dos"), ("barrido", "tv")]
+              ("cierre", "tv"), ("giro", "monitor"), ("barrido", "las dos"), ("barrido", "tv"), ("cierre", "monitor")]
 
 
 def _leds(tiras: list[dict], layout) -> np.ndarray:
@@ -91,7 +92,9 @@ class ScoreRenderer(Renderer):
         self.tandas = self._tandas()
         self.hits = self._drum_hits()
         self.hits["highs"] = v["highs"]
-        self.perdidas = self._corregir_golpes(song.get("golpes") or {})
+        self.hits["snares2"] = song.get("snares2", [])
+        # sin la base rítmica no hay "snare 2": lo corregido queda guardado para el show que lo usa
+        self.perdidas = self._corregir_golpes({k: x for k, x in (song.get("golpes") or {}).items() if k != "snares2" or k in song})
         self.hit_times = {k: [h[0] for h in val] for k, val in self.hits.items()}
 
     # ---------- preparación ----------
@@ -222,6 +225,7 @@ class ScoreRenderer(Renderer):
         out = [self.hit("kicks", t, 0.16)[0], self.hit("snares", t, 0.16)[0], self.hit("hats", t, 0.09)[0]]
         out += [(0.35 + 0.65 * env) if part == k else 0.0 for k in range(3, len(PARTS))]
         out[7] = self.hit("highs", t, 0.3)[0]
+        out[9] = self.hit("snares2", t, 0.16)[0]
         return out
 
     # ---------- dibujo ----------

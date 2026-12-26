@@ -114,7 +114,7 @@ class Dibujar(unittest.TestCase):
         r = ScoreRenderer(nuevo(), CAPA)
         self.assertEqual(set(r.part_of.values()), {3, 4, 5, 6, 8})
         p = pistas(r)
-        self.assertEqual([x["usada"] for x in p], [True] * 9)
+        self.assertEqual([x["usada"] for x in p], [True] * 9 + [False])  # el "snare 2" es del show nuevo
         self.assertEqual([p[i]["pista"] for i in (0, 3, 8)], ["bateria", "musica", "musica"])
         self.assertTrue(p[8]["tramos"])
         viejo = pistas(ScoreRenderer(analisis(), CAPA))

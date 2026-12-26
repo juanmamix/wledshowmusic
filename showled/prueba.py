@@ -96,5 +96,5 @@ class Prueba:
         """Lo que necesita la página: qué pedazo se repite y qué sonidos hay para probar."""
         usadas = {p for _, _, p in self.c.tramos}
         return {"desde": self.desde, "hasta": self.hasta, "lugar": self.lugar, "lugares": len(self.lugares), "donde": self.donde, "tamano": self.tamano,
-                "sonidos": [{"parte": i, "nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "pista": "bateria" if i < 3 else "musica",
+                "sonidos": [{"parte": i, "nombre": PARTS[i][0], "color": paleta.hexa(p["color"]), "pista": "bateria" if i < 3 else "voz" if DE_GOLPE.get(i) == "snare2" else "musica",
                              "usada": i in usadas if i in VOCES else bool(self.c.golpes[DE_GOLPE[i]])} for i, p in enumerate(self.c.partes)], **self.medir()}
